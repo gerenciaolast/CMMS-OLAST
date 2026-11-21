@@ -99,6 +99,17 @@ pnpm --filter @cmms/api registrations:import licencias.json --dry-run
 - **Toda la flota o una sede:** Flota → «Fichas en PDF» (`GET /api/v1/vehicle-sheets?site=BOG`); cada vehículo empieza en página nueva.
 - Incluye identificación y números (VIN, motor, serie, chasis), licencia de tránsito, operación, llantas, documentos, preventivo y últimas intervenciones (costos solo para quien tiene permiso de ver costos). Fuente Poppins (OFL, en `apps/api/assets/fonts`) y logo del manual de marca.
 
+### Despliegue temporal gratuito (Render)
+
+El `Dockerfile` arma una sola imagen con la API (interna, puerto 3001) y la web (pública), y `render.yaml` describe el servicio y una base de datos PostgreSQL gratuita. Al arrancar aplica las migraciones y los datos base (repetible).
+
+1. En [render.com](https://render.com) inicie sesión con GitHub y autorice el acceso al repositorio `CMMS-OLAST`.
+2. **New → Blueprint**, elija el repositorio y la rama `claude/olast-cmms-fleet-model-w5umni`.
+3. Cuando pida `SEED_ADMIN_PASSWORD`, escriba la contraseña inicial del administrador (`admin@olast.local`); al primer ingreso pide cambiarla.
+4. Al terminar (5–10 min) queda en `https://cmms-olast.onrender.com` (o el nombre que Render asigne).
+
+Plan gratuito: se duerme tras 15 min sin uso (tarda ~1 min en despertar), la base de datos vence a los 30 días y las fotos subidas se pierden al reiniciar. Para operación real: plan pago o servidor propio con respaldos.
+
 ### Calidad
 
 ```bash

@@ -1,0 +1,29 @@
+# Blueprint de Render (entorno temporal de prueba, plan gratuito).
+# Render → New → Blueprint → este repositorio. Pide SEED_ADMIN_PASSWORD (contraseña inicial del administrador).
+# Plan gratuito: el servicio se duerme tras 15 min sin uso (tarda ~1 min en despertar), la base de datos gratuita
+# vence a los 30 días y los archivos subidos (fotos) se pierden al reiniciar.
+databases:
+  - name: cmms-olast-db
+    plan: free
+    region: virginia
+    databaseName: cmms
+    user: cmms
+
+services:
+  - type: web
+    name: cmms-olast
+    runtime: docker
+    plan: free
+    region: virginia
+    branch: claude/olast-cmms-fleet-model-w5umni
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /login
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cmms-olast-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SEED_ADMIN_PASSWORD
+        sync: false
