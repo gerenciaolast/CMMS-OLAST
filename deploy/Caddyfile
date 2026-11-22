@@ -1,0 +1,5 @@
+# HTTPS automático para el dominio del CMMS (DOMAIN en .env).
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy app:10000
+}

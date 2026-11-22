@@ -1,0 +1,82 @@
+# Producción en un servidor propio de OLAST (Linux con Docker).
+# Uso (desde la carpeta deploy/):  cp .env.example .env  → completar .env →  docker compose up -d --build
+# Servicios: base de datos PostgreSQL, CMMS (API + web), Caddy (HTTPS automático) y respaldo diario.
+name: cmms-olast
+
+services:
+  db:
+    image: postgres:16.6
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cmms
+      POSTGRES_USER: cmms
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD en .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U cmms -d cmms']
+      interval: 5s
+      retries: 20
+
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://cmms:${DB_PASSWORD}@db:5432/cmms
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET en .env}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?Defina SEED_ADMIN_PASSWORD en .env}
+      PORT: '10000'
+      UPLOAD_DIR: /data/uploads
+      APP_URL: https://${DOMAIN}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-CMMS OLAST <no-responder@olast.co>}
+    volumes:
+      - uploads:/data/uploads
+
+  # Proxy con certificado HTTPS gratuito (Let's Encrypt) para el dominio de DOMAIN.
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ['80:80', '443:443']
+    environment:
+      DOMAIN: ${DOMAIN:?Defina DOMAIN en .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  # Respaldo diario de la base de datos en deploy/backups (se conservan 14 días). Cópielos también fuera del servidor.
+  backup:
+    image: postgres:16.6
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./backups:/backups
+    entrypoint: ['sh', '-c']
+    command:
+      - |
+        while true; do
+          f=/backups/cmms-$$(date +%Y%m%d-%H%M).dump
+          pg_dump -h db -U cmms -d cmms -Fc -f "$$f" && echo "Respaldo $$f"
+          find /backups -name 'cmms-*.dump' -mtime +14 -delete
+          sleep 86400
+        done
+
+volumes:
+  db-data:
+  uploads:
+  caddy-data:
+  caddy-config:

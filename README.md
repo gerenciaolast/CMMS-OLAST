@@ -27,6 +27,7 @@ Basado en ISO 55000, EN 13306, ISO 14224, VMRS (ATA/TMC), SAE JA1011 (RCM), mét
 | 07 | [Guía de desarrollo](docs/07-guia-de-desarrollo.md) | Arquitectura, stack, estructura del repositorio, convenciones, pruebas, Sprint 0 paso a paso |
 | 08 | [Decisiones pendientes](docs/08-decisiones-pendientes.md) | Preguntas para OLAST, respuestas recibidas y lista de aprobación |
 | 10 | [Planes de mantenimiento preventivo](docs/10-planes-de-mantenimiento-preventivo.md) | 5 planes por familia (6.000 / 10.000 / 5.000 / 3.000 km), fuentes y tareas que vienen del historial |
+| 11 | [Instalación en el servidor de OLAST](docs/11-despliegue-en-servidor-propio.md) | Paso a paso con Docker: HTTPS automático, respaldos diarios, paso de los datos, operación y problemas frecuentes |
 | 09 | [Catálogo de componentes y análisis del historial](docs/09-catalogo-componentes-y-analisis-historial.md) | Catálogo OLAST (22 sistemas, 106 componentes, compatible con VMRS), hallazgos del historial 2024–2026 |
 
 Datos semilla en [`data/catalogos/`](data/catalogos/) · herramienta de migración en [`tools/`](tools/).
@@ -98,6 +99,10 @@ pnpm --filter @cmms/api registrations:import licencias.json --dry-run
 - **Un vehículo:** hoja de vida → «Ficha en PDF» (`GET /api/v1/vehicles/:id/sheet`).
 - **Toda la flota o una sede:** Flota → «Fichas en PDF» (`GET /api/v1/vehicle-sheets?site=BOG`); cada vehículo empieza en página nueva.
 - Incluye identificación y números (VIN, motor, serie, chasis), licencia de tránsito, operación, llantas, documentos, preventivo y últimas intervenciones (costos solo para quien tiene permiso de ver costos). Fuente Poppins (OFL, en `apps/api/assets/fonts`) y logo del manual de marca.
+
+### Instalación en el servidor de OLAST
+
+Guía completa en [docs/11](docs/11-despliegue-en-servidor-propio.md). Resumen: `cd deploy && cp .env.example .env` (completar) `&& docker compose up -d --build`.
 
 ### Despliegue temporal gratuito (Render)
 
