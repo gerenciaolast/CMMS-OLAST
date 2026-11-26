@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
-import { ArrowLeft, CalendarX, Download, History, Upload } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, CalendarX, Download, History, Satellite, Upload } from 'lucide-react';
 import { useSession } from '@/lib/session';
 import { money } from '@/lib/fleet';
 import { Alert, Button, Card, SecondaryButton } from '@/components/ui';
@@ -146,6 +146,99 @@ function AvailabilityImport() {
   );
 }
 
+interface IturanSummary {
+  account?: string | null; vehicles?: number; error?: string;
+  updated?: { plate: string; from: number | null; to: number }[]; unchanged?: string[];
+  flagged?: { plate: string; km: number; reason: string }[]; rejected?: { plate: string; km: number; current: number | null; reason: string }[];
+  unknownPlates?: { plate: string; km: number; group: string | null }[]; retired?: string[]; pmGenerated?: string[];
+}
+interface IturanImport { id: string; source: string; receivedAt: string; filename: string | null; status: string; summary: IturanSummary }
+interface IturanStatus { mail: { configured: boolean; mailbox: string | null; start: string; deadline: string; lastCheckAt: string | null; lastError: string | null }; last: IturanImport | null }
+const when = (s: string) => new Date(s).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
+
+function IturanSummaryView({ s }: { s: IturanSummary }) {
+  if (s.error) return <Alert>{s.error}</Alert>;
+  return (
+    <div className="space-y-2 text-sm">
+      <p>
+        <strong>{s.updated?.length ?? 0}</strong> actualizados · {s.unchanged?.length ?? 0} sin cambio
+        {(s.flagged?.length ?? 0) > 0 && <> · <span className="font-medium text-warn">{s.flagged!.length} a validar</span></>}
+        {(s.rejected?.length ?? 0) > 0 && <> · <span className="font-medium text-danger">{s.rejected!.length} rechazados</span></>}
+        {(s.unknownPlates?.length ?? 0) > 0 && <> · {s.unknownPlates!.length} placa(s) que no están en la flota</>}
+        {(s.pmGenerated?.length ?? 0) > 0 && <> · <span className="font-medium">{s.pmGenerated!.length} OT preventiva(s) generada(s)</span></>}
+      </p>
+      {(s.flagged?.length ?? 0) > 0 && <p className="text-warn">A validar (salto de kilometraje fuera de lo normal; no mueven el kilometraje hasta que alguien las valide en la hoja de vida): {s.flagged!.map((f) => `${f.plate} ${f.km.toLocaleString('es-CO')} km`).join(' · ')}</p>}
+      {(s.rejected?.length ?? 0) > 0 && <p className="text-danger">Rechazados (menores al kilometraje vigente): {s.rejected!.map((f) => `${f.plate} ${f.km.toLocaleString('es-CO')} km (vigente ${f.current?.toLocaleString('es-CO') ?? '—'})`).join(' · ')}</p>}
+      {(s.unknownPlates?.length ?? 0) > 0 && <p className="text-muted">No están en la flota: {s.unknownPlates!.map((u) => `${u.plate}${u.group ? ` (${u.group})` : ''}`).join(' · ')}</p>}
+    </div>
+  );
+}
+
+function IturanCard() {
+  const [status, setStatus] = useState<IturanStatus | null>(null);
+  const [history, setHistory] = useState<IturanImport[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<IturanSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = async () => {
+    const [s, h] = await Promise.all([api<IturanStatus>('/telematics/status'), api<IturanImport[]>('/telematics/imports')]);
+    setStatus(s);
+    setHistory(h);
+  };
+  useEffect(() => { void load().catch(() => undefined); }, []);
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true); setError(null); setResult(null);
+    try { await fn(); await load(); } catch (e) { setError(e instanceof ApiError ? e.message : 'No fue posible completar la acción'); } finally { setBusy(false); }
+  };
+  const m = status?.mail;
+  return (
+    <Card className="space-y-4">
+      <div>
+        <h2 className="flex items-center gap-2 font-semibold"><Satellite size={18} /> Kilometraje GPS (Ituran)</h2>
+        <p className="text-sm text-muted">El reporte diario de Ituran (Vehicles_Management.xls) actualiza el kilometraje de cada vehículo y, con él, las alarmas y OT de preventivo. Aplica las mismas reglas que una lectura manual: un kilometraje menor se rechaza y un salto fuera de lo normal queda «a validar».</p>
+      </div>
+      {m && (m.configured ? (
+        <Alert tone={m.lastError ? 'danger' : 'ok'}>
+          Lectura automática activa: buzón {m.mailbox}, todos los días desde las {m.start}; si a las {m.deadline} no ha llegado el reporte, se avisa a mantenimiento.
+          {m.lastCheckAt && ` Última revisión: ${when(m.lastCheckAt)}.`}{m.lastError && ` Error al leer el correo: ${m.lastError}`}
+        </Alert>
+      ) : (
+        <Alert tone="warn">La lectura automática del correo aún no está configurada en el servidor. Mientras tanto, suba el reporte a mano.</Alert>
+      ))}
+      {status?.last && <div className="rounded-lg border border-line p-3"><p className="mb-1 text-sm font-medium">Último reporte: {when(status.last.receivedAt)} · {status.last.source === 'ituran_email' ? 'desde el correo' : 'subido a mano'}</p><IturanSummaryView s={status.last.summary} /></div>}
+      <div className="flex flex-wrap items-center gap-2">
+        {m?.configured && <SecondaryButton disabled={busy} onClick={() => run(() => api('/telematics/check-mail', { method: 'POST' }))}>Revisar el correo ahora</SecondaryButton>}
+        <label className={`inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium hover:border-brand hover:text-brand ${busy ? 'pointer-events-none opacity-60' : ''}`}>
+          <Upload size={16} /> {busy ? 'Procesando…' : 'Subir reporte a mano (.xls)'}
+          <input type="file" accept=".xls,.xlsx" className="sr-only" onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (!f) return;
+            const fd = new FormData();
+            fd.append('file', f);
+            void run(async () => setResult(await api<IturanSummary>('/telematics/ituran-report', { method: 'POST', body: fd })));
+          }} />
+        </label>
+      </div>
+      {error && <Alert>{error}</Alert>}
+      {result && <div className="rounded-lg border border-ok/40 bg-ok/5 p-3"><p className="mb-1 text-sm font-medium text-ok">Reporte procesado</p><IturanSummaryView s={result} /></div>}
+      {history.length > 1 && (
+        <details>
+          <summary className="cursor-pointer text-sm text-muted">Reportes anteriores ({history.length})</summary>
+          <ul className="mt-2 divide-y divide-line text-sm">
+            {history.map((h) => (
+              <li key={h.id} className="py-2">
+                <p className="font-medium">{when(h.receivedAt)} · {h.source === 'ituran_email' ? 'correo' : 'a mano'}{h.status === 'failed' && <span className="text-danger"> · no se pudo leer</span>}</p>
+                <IturanSummaryView s={h.summary} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </Card>
+  );
+}
+
 export default function ImportPage() {
   const { can } = useSession();
   const [file, setFile] = useState<File | null>(null);
@@ -232,6 +325,7 @@ export default function ImportPage() {
         </Card>
       )}
 
+      {can('vehicle.change_status') && <IturanCard />}
       {can('work_order.plan') && <HistoryImport />}
       {can('vehicle.change_status') && <AvailabilityImport />}
     </div>

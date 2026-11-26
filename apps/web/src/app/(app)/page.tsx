@@ -19,6 +19,7 @@ export default function Home() {
   const [docs, setDocs] = useState<{ expired: number; soon: number; licenses: number } | null>(null);
   const [daily, setDaily] = useState<{ expected: number; done: number } | null>(null);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [gps, setGps] = useState<{ stale: boolean; last: string | null } | null>(null);
 
   useEffect(() => {
     void api<Component[]>('/catalog/components?level=1').then(setSystems).catch(() => undefined);
@@ -38,6 +39,14 @@ export default function Home() {
           licenses: r.licenses.filter((d) => d.level === 'expired' || d.level === 'urgent').length,
         }))
         .catch(() => undefined);
+    if (can('vehicle.change_status'))
+      void api<{ mail: { configured: boolean }; last: { receivedAt: string } | null }>('/telematics/status')
+        .then((r) => {
+          const last = r.last?.receivedAt ?? null;
+          // Solo se avisa si la integración está en uso (configurada o con reportes previos).
+          if (r.mail.configured || last) setGps({ stale: !last || Date.now() - new Date(last).getTime() > 26 * 3_600_000, last });
+        })
+        .catch(() => undefined);
     void api<Note[]>('/notifications').then((r) => setNotes(r.filter((n) => Date.now() - new Date(n.createdAt).getTime() < 7 * 86_400_000).slice(0, 5))).catch(() => undefined);
   }, [can]);
 
@@ -47,7 +56,7 @@ export default function Home() {
         <h1 className="text-2xl font-bold">Hola, {me?.fullName.split(' ')[0]}</h1>
         <p className="text-muted">Sistema de gestión de mantenimiento de la flota OLAST.</p>
       </div>
-      {((pmAlerts && pmAlerts.overdue + pmAlerts.due > 0) || (pendingRequests ?? 0) > 0 || (docs && docs.expired + docs.soon + docs.licenses > 0) || (daily && daily.done < daily.expected)) && (
+      {((pmAlerts && pmAlerts.overdue + pmAlerts.due > 0) || (pendingRequests ?? 0) > 0 || (docs && docs.expired + docs.soon + docs.licenses > 0) || (daily && daily.done < daily.expected) || gps?.stale) && (
         <Card className="border-warn/40 bg-warn/5">
           <h2 className="mb-2 flex items-center gap-2 font-semibold text-warn"><AlertTriangle size={18} /> Requiere atención</h2>
           <ul className="space-y-1 text-sm">
@@ -57,6 +66,7 @@ export default function Home() {
             {docs && docs.expired > 0 && <li><Link href="/documentos" className="font-medium text-danger underline">{docs.expired} documento(s) vencido(s)</Link></li>}
             {docs && docs.soon > 0 && <li><Link href="/documentos" className="font-medium underline">{docs.soon} documento(s) vencen en 15 días o menos</Link></li>}
             {docs && docs.licenses > 0 && <li><Link href="/documentos" className="font-medium underline">{docs.licenses} licencia(s) de conducción vencida(s) o por vencer</Link></li>}
+            {gps?.stale && <li><Link href="/vehiculos/importar" className="font-medium text-danger underline">Kilometraje GPS de Ituran sin actualizar{gps.last ? ` desde ${new Date(gps.last).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })}` : ''}: las alarmas de preventivo usan el último kilometraje conocido</Link></li>}
             {daily && daily.done < daily.expected && <li><Link href="/inspeccion" className="font-medium underline">Inspección diaria: {daily.done} de {daily.expected} vehículos operativos hoy</Link></li>}
           </ul>
         </Card>

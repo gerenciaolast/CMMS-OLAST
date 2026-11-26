@@ -138,6 +138,28 @@ El script valida el archivo antes de tocar nada, reemplaza los datos y vuelve a 
 
 Docker reinicia los contenedores automáticamente si el servidor se reinicia (`restart: unless-stopped`); no hay que hacer nada.
 
+## 8.1 Kilometraje automático desde el reporte de Ituran (correo)
+
+Ituran envía todos los días a las 8 a. m. el reporte «Administración de vehículos» (`Vehicles_Management.xls`) a gerencia@olast.co. El CMMS lo lee del correo a partir de las 8:15, registra el kilometraje de cada vehículo como lectura «GPS Ituran» y recalcula el preventivo (alarmas y OT automáticas). Si a las 12:00 no ha llegado, avisa a mantenimiento. También se puede subir a mano en *Flota → Plantilla Excel → Kilometraje GPS (Ituran)*.
+
+**Nunca use la contraseña normal del correo.** Cree una *contraseña de aplicación* de Google:
+
+1. Inicie sesión en el correo y abra **https://myaccount.google.com/security**.
+2. Active la **Verificación en dos pasos** (si no lo está).
+3. Abra **https://myaccount.google.com/apppasswords**, escriba el nombre «CMMS Ituran» y pulse **Crear**. Google muestra una clave de 16 letras: cópiela (no se vuelve a mostrar).
+   - Si la página dice que la opción no está disponible, el administrador de Google Workspace de olast.co debe permitir las contraseñas de aplicación o la verificación en dos pasos.
+4. En el servidor, en `deploy/.env`:
+
+   ```
+   ITURAN_MAIL_USER=gerencia@olast.co
+   ITURAN_MAIL_PASSWORD=la clave de 16 letras, sin espacios
+   ITURAN_MAIL_FROM=          (opcional: dirección desde la que llega el reporte de Ituran)
+   ```
+
+5. Aplique el cambio: `docker compose up -d` y revise `docker compose logs app | grep Ituran` (debe decir «Lectura del reporte de Ituran activa»). En la tarjeta de la app puede pulsar **Revisar el correo ahora** para probar.
+
+El CMMS abre el buzón en **solo lectura**: no marca correos como leídos, no los mueve ni los borra, y solo descarga los mensajes que traen el adjunto del reporte. Aun así, la contraseña de aplicación da acceso al buzón completo; si prefiere limitarlo, cree un buzón aparte (p. ej. `reportes.ituran@olast.co`), haga que Ituran envíe ahí el reporte (o una regla de reenvío en gerencia) y use ese buzón en `ITURAN_MAIL_USER`. Para revocar el acceso en cualquier momento, borre la contraseña de aplicación en la misma página del paso 3.
+
 ## 9. Variantes
 
 - **Servidor sin IP pública (solo red interna):** en `.env` use como `DOMAIN` el nombre interno o la IP (por ejemplo `cmms.olast.local`). Caddy usará un certificado propio y el navegador mostrará una advertencia la primera vez (se acepta una vez). Para acceso desde la calle sin abrir puertos, se puede añadir más adelante un túnel (Cloudflare Tunnel o una VPN).

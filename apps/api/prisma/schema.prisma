@@ -1007,3 +1007,24 @@ model Notification {
   @@index([userId, createdAt])
   @@map("notifications")
 }
+
+// ───────────── Telemática: reportes de Ituran (kilometraje GPS) ─────────────
+
+/// Cada reporte de Ituran procesado (por correo o subido a mano). messageId evita procesar dos veces el mismo correo.
+model TelematicsImport {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// ituran_email | ituran_upload
+  source         String
+  messageId      String?  @unique @map("message_id")
+  receivedAt     DateTime @map("received_at") @db.Timestamptz
+  filename       String?
+  /// processed | failed
+  status         String
+  summary        Json     @default("{}")
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([organizationId, receivedAt])
+  @@map("telematics_imports")
+}

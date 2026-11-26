@@ -19,7 +19,7 @@ type Dialog = null | 'reading' | 'status' | 'criticality' | 'edit' | 'transfer' 
 interface Site { code: string; name: string }
 interface DocType { code: string; name: string; isBlocking: boolean; alertDays: number[] }
 
-const SOURCE_LABEL: Record<string, string> = { manual: 'Manual', import: 'Carga inicial', inspection: 'Inspección', work_order: 'OT', fuel: 'Combustible', gps: 'GPS' };
+const SOURCE_LABEL: Record<string, string> = { manual: 'Manual', import: 'Carga inicial', inspection: 'Inspección', work_order: 'OT', fuel: 'Combustible', gps: 'GPS Ituran' };
 
 function errorText(e: unknown) {
   if (e instanceof ApiError) {

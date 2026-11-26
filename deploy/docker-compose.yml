@@ -38,6 +38,9 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-CMMS OLAST <no-responder@olast.co>}
+      ITURAN_MAIL_USER: ${ITURAN_MAIL_USER:-}
+      ITURAN_MAIL_PASSWORD: ${ITURAN_MAIL_PASSWORD:-}
+      ITURAN_MAIL_FROM: ${ITURAN_MAIL_FROM:-}
     volumes:
       - uploads:/data/uploads
 
