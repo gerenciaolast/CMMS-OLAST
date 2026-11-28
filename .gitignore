@@ -14,3 +14,7 @@ coverage/
 *.tsbuildinfo
 next-env.d.ts
 uploads/
+
+# Vista previa local del MVP en Apps Script
+apps/gas/dev/.preview.mjs
+apps/gas/dist/

@@ -1,0 +1,24 @@
+{
+  "name": "@cmms/gas",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CMMS OLAST sobre Google Apps Script + Google Sheets (MVP)",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src test dev/preview.ts",
+    "test": "vitest run",
+    "preview": "node build.mjs && node dev/run-preview.mjs"
+  },
+  "dependencies": {
+    "@cmms/domain": "workspace:*",
+    "@cmms/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/google-apps-script": "2.0.15",
+    "@types/node": "22.20.5",
+    "esbuild": "0.28.2",
+    "typescript": "~5.7.3",
+    "vitest": "^3.0.0"
+  }
+}

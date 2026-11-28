@@ -17,7 +17,8 @@
     "fleet:import": "ts-node --transpile-only scripts/import-fleet.ts",
     "history:import": "ts-node --transpile-only scripts/import-history.ts",
     "availability:import": "ts-node --transpile-only scripts/import-availability.ts",
-    "registrations:import": "ts-node --transpile-only scripts/import-registrations.ts"
+    "registrations:import": "ts-node --transpile-only scripts/import-registrations.ts",
+    "gas:export": "ts-node --transpile-only scripts/export-gas.ts"
   },
   "prisma": {
     "seed": "ts-node --transpile-only prisma/seed/seed.ts"

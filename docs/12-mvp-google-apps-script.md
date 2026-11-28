@@ -1,0 +1,124 @@
+# 12 · MVP del CMMS en Google (Apps Script + Google Sheets)
+
+Versión del CMMS que corre **dentro de la cuenta de Google Workspace de OLAST**, sin servidor propio.
+La versión para revisar se instala en **gerencia@olast.co**.
+
+| Pieza | En Google |
+|---|---|
+| Aplicación web (pantallas) | Apps Script · *Aplicación web* (HtmlService) |
+| Base de datos | Una hoja de cálculo «CMMS OLAST · Base de datos» (una pestaña por tabla) |
+| Fotos de avisos e inspecciones | Carpeta de Drive «CMMS OLAST/Fotos» |
+| Kilometraje Ituran | Lectura del Gmail de gerencia@olast.co (**solo lectura**) cada 15 min desde las 8:15 |
+| Alertas | Correos enviados desde gerencia@olast.co (cuota de Workspace: 1.500 al día) |
+| Ingreso | Usuario y clave sencilla (mínimo 4 caracteres) para todos, incluidos los conductores |
+
+Las reglas de mantenimiento son **las mismas** del CMMS original (paquete `@cmms/domain`): preventivo por km y tiempo,
+lecturas a validar, estados del vehículo, OT con codificación de falla, retrabajo, inspección con defectos críticos,
+documentos que inmovilizan y prioridad por criticidad.
+
+## Qué incluye el MVP
+
+- **Inicio** con alertas según el rol.
+- **Flota** y **hoja de vida**: ficha de la licencia de tránsito, documentos y vencimientos, lecturas (validar las dudosas),
+  plan preventivo y línea base, OT, inspecciones, conductores, historial de estados, cambio de estado y criticidad.
+- **Preventivo**: previsión de todas las rutinas; las OT preventivas se crean solas al llegar al umbral, con aviso por correo.
+- **Inspección diaria** desde el celular (checklist con fotos). Un defecto crítico saca el vehículo de servicio y avisa.
+- **Avisos de falla** con fotos, que se aprueban (crean OT), se agrupan o se rechazan.
+- **Órdenes de trabajo**: programar, iniciar, espera, terminar (tareas, codificación, costos), verificar y cerrar.
+- **Cumplimiento de inspección** del día.
+- **Kilometraje Ituran**: lectura automática del correo, carga manual del Excel e historial.
+- **Usuarios**: crear, asignar rol y sedes, restablecer clave.
+
+Quedan para la siguiente fase (existen en el CMMS original): tablero de KPI con Pareto y disponibilidad, importadores de
+Excel (flota, historial, disponibilidad), ficha PDF, llantas, traslados entre sedes y catálogos editables.
+
+## Instalación (una sola vez, unos 15 minutos)
+
+Todo se hace con la sesión de **gerencia@olast.co** abierta en Chrome.
+
+### 1. Preparar los archivos
+
+Un desarrollador ejecuta en el repositorio:
+
+```bash
+pnpm install
+pnpm --filter @cmms/gas build          # genera apps/gas/dist/Code.gs, Index.html y appsscript.json
+pnpm --filter @cmms/api gas:export     # opcional: cmms-migracion.json con los datos actuales (NO subir al repositorio)
+```
+
+### 2. Subir los datos actuales (opcional)
+
+Si se quieren conservar los vehículos, OT, planes y lecturas del CMMS actual, suba `cmms-migracion.json` a **Mi unidad**
+(la raíz) de gerencia@olast.co. El instalador lo importa y lo envía a la papelera.
+
+### 3. Crear el proyecto de Apps Script
+
+1. Abra <https://script.google.com> → **Nuevo proyecto**. Póngale de nombre **CMMS OLAST**.
+2. Engranaje **Configuración del proyecto** → marque **Mostrar el archivo de manifiesto "appsscript.json"**.
+3. En **Editor**:
+   - Abra `appsscript.json`, borre todo y pegue el contenido de `dist/appsscript.json`.
+   - Abra `Código.gs`, borre todo y pegue el contenido de `dist/Code.gs`.
+   - **+** → **HTML** → nombre `Index` (sin `.html`). Borre todo y pegue `dist/Index.html`.
+4. Guarde (Ctrl + S).
+
+### 4. Instalar
+
+1. En la barra superior elija la función **instalar** → **Ejecutar**.
+2. Google pide permisos: **Revisar permisos** → elija gerencia@olast.co → **Permitir**.
+   Los permisos son: hojas de cálculo y Drive (base de datos y fotos), **leer** Gmail (reporte de Ituran),
+   enviar correos (alertas) y activadores (tareas automáticas).
+3. En el **Registro de ejecución** aparecen:
+   - el enlace de la hoja «CMMS OLAST · Base de datos»;
+   - el **usuario administrador y su clave temporal**;
+   - si hubo migración, la clave temporal de cada usuario migrado.
+
+   Copie esas claves y entréguelas **en persona**; cada usuario cambia la suya al primer ingreso.
+
+### 5. Publicar la aplicación web
+
+1. **Implementar** → **Nueva implementación** → tipo **Aplicación web**.
+2. *Ejecutar como*: **Yo (gerencia@olast.co)**. *Quién tiene acceso*: **Cualquier usuario**.
+   (El acceso real lo controla el usuario y la clave del CMMS; así los conductores no necesitan cuenta de Google.)
+3. **Implementar** → copie la **URL de la aplicación web** (termina en `/exec`). Ese es el enlace del CMMS.
+4. En el celular de cada conductor: abra el enlace en Chrome → menú ⋮ → **Agregar a la pantalla principal**.
+
+### 6. Comprobar
+
+- Ingrese con el administrador, cambie la clave y cree los usuarios (menú **Usuarios**).
+- En **Kilometraje Ituran** pulse **Revisar el correo ahora**: debe leer el último reporte «Vehicles_Management».
+- Opcional: en *Configuración del proyecto → Propiedades del script* agregue `ITURAN_FROM` con el remitente del
+  reporte para que solo se lean esos correos.
+
+## Actualizar a una versión nueva
+
+1. `pnpm --filter @cmms/gas build`.
+2. Reemplace el contenido de `Código.gs` e `Index` en el editor y guarde.
+3. **Implementar** → **Gestionar implementaciones** → lápiz → *Versión*: **Nueva versión** → **Implementar**.
+   La URL no cambia. Los datos (la hoja) no se tocan.
+
+## Tareas automáticas (activadores)
+
+| Función | Cuándo | Qué hace |
+|---|---|---|
+| `cadaQuinceMinutos` | cada 15 min | Desde las 8:15 busca el reporte de Ituran del día y actualiza el kilometraje (una vez al día). A las 12:00 avisa si no llegó. |
+| `cadaSeisHoras` | cada 6 h | Recalcula el preventivo (también vence por tiempo) y crea las OT. |
+| `diario` | 6 a. m. | Documentos vencidos (inmoviliza o libera) y limpieza de sesiones. |
+
+## Seguridad y límites
+
+- **Nunca** se guarda en el código ni en la hoja la clave del correo: Gmail se lee con la autorización de Google (OAuth)
+  del dueño del proyecto, en modo solo lectura.
+- Las claves de los usuarios se guardan cifradas (PBKDF2 con sal); 5 intentos fallidos bloquean 15 minutos.
+- La hoja de datos y la carpeta de fotos son privadas de gerencia@olast.co. No las comparta: quien edite la hoja edita
+  los datos sin pasar por las reglas del CMMS.
+- Límites de Google que aplican: 6 minutos por ejecución, unas 1.500 alertas por correo al día y hasta ~10 millones de
+  celdas en la hoja. Para una flota de 20–60 vehículos alcanzan por varios años; si la operación crece mucho, los datos
+  se pueden pasar al CMMS completo (PostgreSQL) sin perder información.
+
+## Vista previa local (desarrolladores)
+
+```bash
+pnpm --filter @cmms/gas preview   # http://localhost:8787 · admin/1234, jefe/1111, conductor/2222, taller/3333
+```
+
+Simula Google con datos de demostración (placas ficticias) para probar las pantallas sin publicar.

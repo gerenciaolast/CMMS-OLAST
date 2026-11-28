@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2022", "DOM"],
+    "types": ["google-apps-script", "node"],
+    "baseUrl": ".",
+    "paths": { "@cmms/domain": ["../../packages/domain/src/index.ts"], "@cmms/shared": ["../../packages/shared/src/index.ts"] }
+  },
+  "include": ["src/server", "test", "dev/preview.ts", "build.mjs"]
+}

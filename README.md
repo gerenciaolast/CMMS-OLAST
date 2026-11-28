@@ -28,6 +28,7 @@ Basado en ISO 55000, EN 13306, ISO 14224, VMRS (ATA/TMC), SAE JA1011 (RCM), mét
 | 08 | [Decisiones pendientes](docs/08-decisiones-pendientes.md) | Preguntas para OLAST, respuestas recibidas y lista de aprobación |
 | 10 | [Planes de mantenimiento preventivo](docs/10-planes-de-mantenimiento-preventivo.md) | 5 planes por familia (6.000 / 10.000 / 5.000 / 3.000 km), fuentes y tareas que vienen del historial |
 | 11 | [Instalación en el servidor de OLAST](docs/11-despliegue-en-servidor-propio.md) | Paso a paso con Docker: HTTPS automático, respaldos diarios, paso de los datos, operación y problemas frecuentes |
+| 12 | [MVP en Google (Apps Script + Sheets)](docs/12-mvp-google-apps-script.md) | El CMMS dentro de Google Workspace: instalación en gerencia@olast.co, migración de datos, lectura de Ituran desde Gmail |
 | 09 | [Catálogo de componentes y análisis del historial](docs/09-catalogo-componentes-y-analisis-historial.md) | Catálogo OLAST (22 sistemas, 106 componentes, compatible con VMRS), hallazgos del historial 2024–2026 |
 
 Datos semilla en [`data/catalogos/`](data/catalogos/) · herramienta de migración en [`tools/`](tools/).
@@ -42,6 +43,7 @@ Monorepo TypeScript (pnpm + Turborepo). Arquitectura y convenciones en [docs/07]
 | `packages/shared` | Enumeraciones, permisos y roles compartidos |
 | `apps/api` | API REST NestJS + Prisma/PostgreSQL · Swagger en `/api/docs` |
 | `apps/web` | App web Next.js (PWA, funciona en celular y escritorio) |
+| `apps/gas` | MVP en Google Apps Script + Google Sheets (mismas reglas de `@cmms/domain`); ver [docs/12](docs/12-mvp-google-apps-script.md) |
 
 ### Arranque local
 
