@@ -42,7 +42,16 @@ const plan = db.all<Plan>('plans').find((x) => x.code === 'CAM-6K') ?? db.all<Pl
     attributes: {}, notes: null, retiredAt: null, createdAt: now, updatedAt: now,
   });
   db.insert('readings', { id: `r${i}`, vehicleId: id, value: km, readAt: new Date(Date.now() - 3 * 86_400_000).toISOString(), source: 'manual', isFlagged: false, flagReason: null, userId: null, createdAt: now });
-  db.insert('status_log', { id: `sl${i}`, vehicleId: id, status: 'operational', reason: 'Inicial', startedAt: now, endedAt: null, workOrderId: null, userId: null, source: 'import' });
+  // Historial de demostración para el cuadro de disponibilidad: paradas correctivas y preventivas en los últimos 75 días.
+  const ago = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+  const stops: [number, number, string][] = i === 0 ? [[50, 46, 'C'], [20, 19, 'P']] : i === 1 ? [[33, 25, 'C'], [9, 6, 'C']] : [[14, 13, 'P']];
+  let from = 75;
+  stops.forEach(([s, e, k], j) => {
+    db.insert('status_log', { id: `sl${i}-${j}a`, vehicleId: id, status: 'operational', reason: 'Inicial', startedAt: ago(from), endedAt: ago(s), workOrderId: null, userId: null, source: 'import' });
+    db.insert('status_log', { id: `sl${i}-${j}b`, vehicleId: id, status: 'out_of_service_maintenance', reason: k === 'P' ? 'Cuadro de disponibilidad: parada preventiva' : 'Cuadro de disponibilidad: parada correctiva', startedAt: ago(s), endedAt: ago(e), workOrderId: null, userId: null, source: 'import' });
+    from = e;
+  });
+  db.insert('status_log', { id: `sl${i}`, vehicleId: id, status: 'operational', reason: 'Inicial', startedAt: ago(from), endedAt: null, workOrderId: null, userId: null, source: 'import' });
   call(jefe, 'pm.assignPlan', { id, planId: plan.id });
 });
 const a = db.all<Routine>('routines').find((r) => r.planId === plan.id && r.sequence === 1)!;

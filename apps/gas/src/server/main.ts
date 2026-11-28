@@ -1,7 +1,7 @@
 /// <reference types="google-apps-script" />
 import { SheetsDb } from './db';
 import { dispatch, READ_ONLY, type ApiDeps } from './api';
-import { GasPlatform, gmailReportFinder, props, readExcelGrid } from './gas-platform';
+import { GasPlatform, gmailReportFinder, props, readExcelBook, readExcelGrid } from './gas-platform';
 import { ensureAdmin, ensureTables, importMigration, seedCatalogs, type MigrationFile } from './setup';
 import { evaluateDocuments } from './vehicles';
 import { recomputeAll } from './pm';
@@ -14,6 +14,8 @@ import type { Vehicle } from './schema';
  * Punto de entrada de Apps Script. build.mjs genera las funciones globales que Google necesita
  * (doGet, api, instalar, activadores) y las conecta con estas.
  */
+const excelBlob = (b64: string, name: string) => Utilities.newBlob(Utilities.base64Decode(b64), name.endsWith('x') ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/vnd.ms-excel', name);
+
 function deps(): ApiDeps {
   const id = props().getProperty('DB_ID');
   if (!id) throw new Error('El CMMS no está instalado: ejecute la función «instalar» desde el editor de Apps Script.');
@@ -21,7 +23,16 @@ function deps(): ApiDeps {
     db: new SheetsDb(SpreadsheetApp.openById(id) as never),
     p: new GasPlatform(),
     findReports: gmailReportFinder,
-    readGrid: (b64, name) => readExcelGrid(Utilities.newBlob(Utilities.base64Decode(b64), name.endsWith('x') ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/vnd.ms-excel', name)),
+    readGrid: (b64, name) => readExcelGrid(excelBlob(b64, name)),
+    readBook: (b64, name) => readExcelBook(excelBlob(b64, name)),
+    exportSheet: (title, rows) => {
+      const ss = SpreadsheetApp.create(`${title} · CMMS OLAST`);
+      DriveApp.getFileById(ss.getId()).moveTo(DriveApp.getFolderById(props().getProperty('ROOT_FOLDER_ID')!));
+      const width = Math.max(...rows.map((r) => r.length));
+      ss.getSheets()[0]!.getRange(1, 1, rows.length, width).setValues(rows.map((r) => [...r, ...Array(width - r.length).fill('')]));
+      ss.getSheets()[0]!.setFrozenRows(2);
+      return ss.getUrl();
+    },
   };
 }
 

@@ -60,6 +60,16 @@ export function readExcelGrid(blob: GoogleAppsScript.Base.Blob): unknown[][] {
   }
 }
 
+/** Todas las hojas de un Excel convertido a Google Sheets (el cuadro de disponibilidad trae una hoja por mes). */
+export function readExcelBook(blob: GoogleAppsScript.Base.Blob): { name: string; values: unknown[][] }[] {
+  const tmp = Drive.Files.create({ name: `cuadro-tmp-${Date.now()}`, mimeType: 'application/vnd.google-apps.spreadsheet', parents: [props().getProperty('TEMP_FOLDER_ID')!] }, blob);
+  try {
+    return SpreadsheetApp.openById(tmp.id).getSheets().map((sh) => ({ name: sh.getName().trim(), values: sh.getDataRange().getValues() }));
+  } finally {
+    try { Drive.Files.remove(tmp.id); } catch { /* queda en la carpeta temporal */ }
+  }
+}
+
 const REPORT = /vehicles[_ ]?management.*\.xlsx?$/i;
 
 function findPart(part: GmailPart): GmailPart | null {

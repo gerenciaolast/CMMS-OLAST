@@ -42,7 +42,7 @@ export function seedCatalogs(db: Db, p: Platform) {
     db.replaceAll('plans', plans);
     db.replaceAll('routines', routines);
   }
-  if (empty('settings')) db.replaceAll('settings', [{ key: 'installedAt', value: now }, { key: 'availability.includePreventive', value: 'false' }]);
+  if (empty('settings')) db.replaceAll('settings', [{ key: 'installedAt', value: now }, { key: 'availability.includePreventiveFrom', value: '' }]);
 }
 
 /** Crea el administrador inicial si no hay usuarios. Devuelve la clave temporal (para mostrarla una sola vez). */

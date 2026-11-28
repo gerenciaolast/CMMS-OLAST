@@ -47,6 +47,7 @@ export const TABLES = {
   counters: { columns: ['key', 'value'], key: 'key' },
   notifications: { columns: ['id', 'userId', 'kind', 'title', 'body', 'link', 'sentAt', 'error', 'dedupeKey', 'createdAt'] },
   telematics_imports: { columns: ['id', 'source', 'messageId', 'receivedAt', 'filename', 'status', 'summary'], json: ['summary'] },
+  availability_marks: { columns: ['id', 'vehicleId', 'day', 'mark', 'source', 'note', 'userId', 'at'] },
   audit: { columns: ['id', 'at', 'userId', 'action', 'entity', 'entityId', 'detail'], json: ['detail'] },
 } satisfies Record<string, TableDef>;
 
@@ -103,3 +104,4 @@ export interface InspectionResultRow { itemId: string; answer: 'ok' | 'defect' |
 export interface Inspection { id: string; vehicleId: string; userId: string; driverId: string | null; performedAt: string; odometer: number; result: 'fit' | 'fit_with_observations' | 'unfit'; signatureName: string; durationSeconds: number | null; results: InspectionResultRow[] }
 export interface Notification { id: string; userId: string; kind: string; title: string; body: string; link: string | null; sentAt: string | null; error: string | null; dedupeKey: string | null; createdAt: string }
 export interface TelematicsImport { id: string; source: string; messageId: string | null; receivedAt: string; filename: string | null; status: string; summary: Record<string, unknown> }
+export interface AvailabilityMark { id: string; vehicleId: string; day: string; mark: string; source: 'manual' | 'cuadro'; note: string | null; userId: string | null; at: string }

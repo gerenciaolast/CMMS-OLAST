@@ -25,12 +25,37 @@ documentos que inmovilizan y prioridad por criticidad.
 - **Inspección diaria** desde el celular (checklist con fotos). Un defecto crítico saca el vehículo de servicio y avisa.
 - **Avisos de falla** con fotos, que se aprueban (crean OT), se agrupan o se rechazan.
 - **Órdenes de trabajo**: programar, iniciar, espera, terminar (tareas, codificación, costos), verificar y cerrar.
+- **Disponibilidad** (registro diario, ver abajo).
 - **Cumplimiento de inspección** del día.
 - **Kilometraje Ituran**: lectura automática del correo, carga manual del Excel e historial.
 - **Usuarios**: crear, asignar rol y sedes, restablecer clave.
 
-Quedan para la siguiente fase (existen en el CMMS original): tablero de KPI con Pareto y disponibilidad, importadores de
-Excel (flota, historial, disponibilidad), ficha PDF, llantas, traslados entre sedes y catálogos editables.
+Quedan para la siguiente fase (existen en el CMMS original): tablero de los demás KPI con Pareto, importadores de
+Excel de flota e historial, ficha PDF, llantas, traslados entre sedes y catálogos editables.
+
+## Registro de disponibilidad
+
+Reemplaza el cuadro «Cálculo de disponibilidad de flota» que se lleva en Excel, con las mismas reglas:
+
+- **Base: días hábiles** del mes = lunes a sábado, sin domingos ni festivos de Colombia (calculados por ley, incluidos
+  los que se trasladan al lunes). El CMMS cuenta los días reales del mes, no un número fijo.
+- **Cuadro diario por vehículo**: cada día hábil queda como disponible, **C** (fuera de servicio correctivo),
+  **P** (fuera de servicio preventivo), **S** (siniestro) o **A** (administrativo). Se llena solo con los estados del
+  vehículo (avisos, OT, documentos): un día es FDS si el vehículo pasó más de medio día en taller o esperando repuesto.
+  Una parada es preventiva si su OT es preventiva (PM, inspección, predictivo, campaña).
+- **2026: no se descuentan los preventivos**, para no cambiar el registro que se lleva este año (se muestran en azul y
+  se informa como referencia cuánto daría descontándolos). Siniestro y administrativo se ven pero no restan.
+- **Próximo año**: el administrador elige en *Disponibilidad → Política* desde qué año se descuentan los preventivos
+  (2027 o después). Los meses anteriores no cambian.
+- **Correcciones**: el jefe de mantenimiento toca un día del cuadro para corregirlo, con motivo; queda marcado y
+  auditado. «Quitar corrección» vuelve al cálculo automático.
+- **Cuadro en Excel**: *Cargar cuadro Excel* lee el archivo de siempre (una hoja por mes: SUCURSAL · PLACA ·
+  MANTENIMIENTO · días con «FDS») y lo pasa al registro sin pisar correcciones; se puede cargar las veces que se quiera.
+  Si el cuadro usa días programados distintos a los días hábiles reales del mes, se avisa.
+- **Salidas**: *Exportar a Google Sheets* (crea la hoja del mes en la carpeta «CMMS OLAST») y *Descargar CSV*.
+  En Inicio aparece la disponibilidad del mes y la tendencia del año.
+
+Disponibilidad = (vehículo-días hábiles − días FDS que cuentan) / vehículo-días hábiles. Meta ≥ 95 %.
 
 ## Instalación (una sola vez, unos 15 minutos)
 

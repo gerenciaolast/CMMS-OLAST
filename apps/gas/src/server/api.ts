@@ -7,6 +7,7 @@ import * as PM from './pm';
 import * as M from './maintenance';
 import * as I from './inspections';
 import { importIturanGrid, ituranStatus, type ReportFinder, checkMail } from './ituran';
+import * as AV from './availability';
 import type { DocumentType, Driver, Notification, Site, VehicleModel, VehicleType } from './schema';
 
 /**
@@ -15,11 +16,25 @@ import type { DocumentType, Driver, Notification, Site, VehicleModel, VehicleTyp
  */
 type Handler = (ctx: Ctx, a: Record<string, unknown>) => unknown;
 
-export interface ApiDeps { db: Db; p: Platform; findReports?: ReportFinder; readGrid?: (fileBase64: string, name: string) => unknown[][] }
+export interface ApiDeps {
+  db: Db; p: Platform; findReports?: ReportFinder; readGrid?: (fileBase64: string, name: string) => unknown[][];
+  /** Todas las hojas de un Excel (cuadro de disponibilidad). */
+  readBook?: (fileBase64: string, name: string) => AV.SheetGrid[];
+  /** Crea una hoja de Google con las filas dadas y devuelve su enlace. */
+  exportSheet?: (title: string, rows: (string | number)[][]) => string;
+}
+
+/** Celda de encabezado → AAAA-MM-DD (fecha de Sheets, texto ISO o número de serie de Excel). */
+export function cellDay(p: Platform, v: unknown): string | null {
+  if (v instanceof Date) return isNaN(v.getTime()) ? null : p.localDay(v);
+  if (typeof v === 'number' && v > 40_000 && v < 80_000) return new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86_400_000).toISOString().slice(0, 10);
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
+  return null;
+}
 
 export const READ_ONLY = new Set([
   'me', 'catalogs', 'vehicles.list', 'vehicles.get', 'pm.forecast', 'pm.plans', 'pm.vehicle', 'requests.list', 'orders.list', 'orders.get',
-  'inspections.mine', 'inspections.start', 'inspections.get', 'inspections.daily', 'ituran.status', 'notifications.list', 'users.list', 'home',
+  'availability.month', 'availability.year', 'inspections.mine', 'inspections.start', 'inspections.get', 'inspections.daily', 'ituran.status', 'notifications.list', 'users.list', 'home',
 ]);
 
 const s = (a: Record<string, unknown>, k: string) => (a[k] == null ? undefined : String(a[k]));
@@ -86,6 +101,30 @@ export function handlers(deps: ApiDeps): Record<string, Handler> {
       return checkMail(ctx, deps.findReports, new Date(ctx.p.now().getTime() - 3 * 86_400_000));
     },
 
+    'availability.month': (ctx, a) => AV.monthReport(ctx, String(a.month ?? ctx.p.localDay(ctx.p.now()).slice(0, 7)), { site: s(a, 'site') }),
+    'availability.year': (ctx, a) => AV.yearTrend(ctx, Number(a.year ?? ctx.p.localDay(ctx.p.now()).slice(0, 4)), { site: s(a, 'site') }),
+    'availability.mark': (ctx, a) => AV.setMark(ctx, String(a.vehicleId), String(a.day), (s(a, 'mark') as AV.DayMark | undefined) ?? null, s(a, 'note') ?? null),
+    'availability.policy': (ctx, a) => AV.setPolicy(ctx, a.fromYear == null || a.fromYear === '' ? null : Number(a.fromYear)),
+    'availability.export': (ctx, a) => {
+      if (!deps.exportSheet) throw new AppError('UNAVAILABLE', 'Exportación no disponible', 503);
+      const r = AV.monthReport(ctx, String(a.month ?? ''), { site: s(a, 'site') });
+      const pctTxt = (x: number | null) => (x == null ? '' : Math.round(x * 1000) / 10);
+      const rows: (string | number)[][] = [
+        [`Disponibilidad de flota · ${r.month} · días hábiles (lunes a sábado sin festivos) · ${r.policy.includePreventive ? 'descuenta correctivas y preventivas' : 'descuenta solo correctivas'}`],
+        ['Placa', 'Sede', ...r.days, 'FDS correctivo', 'FDS preventivo', 'Disponibilidad %'],
+        ...r.vehicles.map((v) => [v.plate, v.site, ...r.days.map((d) => { const m = v.marks[d]?.mark; return !m || m === 'D' ? '' : m === 'C' || m === 'P' ? `FDS-${m}` : m; }), v.c, v.p, pctTxt(v.availability)]),
+        ['FLOTA', '', ...r.days.map(() => ''), r.fleet.correctiveDays, r.fleet.preventiveDays, pctTxt(r.fleet.availability)],
+      ];
+      return { url: deps.exportSheet(`Disponibilidad ${r.month}`, rows) };
+    },
+    'availability.import': (ctx, a) => {
+      need(ctx, 'vehicle.change_status');
+      if (!deps.readBook) throw new AppError('UNAVAILABLE', 'Lectura de archivos no disponible', 503);
+      const name = String(a.filename ?? 'cuadro.xlsx');
+      if (!/\.xlsx?$/i.test(name)) throw new AppError('INVALID_FILE', 'El archivo debe ser el Excel del cuadro de disponibilidad');
+      return AV.importAvailabilitySheets(ctx, deps.readBook(String(a.base64 ?? ''), name), (v) => cellDay(ctx.p, v));
+    },
+
     'notifications.list': (ctx) => ctx.db.all<Notification>('notifications').filter((n) => n.userId === ctx.user.id).sort((x, y) => y.createdAt.localeCompare(x.createdAt)).slice(0, 30),
     'users.list': (ctx) => listUsers(ctx),
     'users.save': (ctx, a) => saveUser(ctx, s(a, 'id') ?? null, a as never),
@@ -102,6 +141,11 @@ function home(ctx: Ctx) {
     out.pendingRequests = M.listRequests(ctx, { status: 'pending' }).length;
     const d = I.dailyCompliance(ctx);
     out.daily = { expected: d.expected, done: d.done };
+  }
+  if (can('kpi.view')) {
+    const month = ctx.p.localDay(ctx.p.now()).slice(0, 7);
+    const r = AV.monthReport(ctx, month);
+    out.availability = { month, value: r.fleet.availability, includePreventive: r.policy.includePreventive };
   }
   if (can('vehicle.change_status')) {
     const st = ituranStatus(ctx);

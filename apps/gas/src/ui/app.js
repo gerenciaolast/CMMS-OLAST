@@ -1,5 +1,5 @@
 /* CMMS OLAST · aplicación web (HtmlService). Una sola página; todas las llamadas van a api(token, método, argumentos). */
-/* global google, localStorage, document, window, location, setTimeout, clearTimeout, FileReader, Image, confirm */
+/* global google, localStorage, document, window, location, setTimeout, clearTimeout, FileReader, Image, confirm, URL, Blob */
 /* eslint-disable @typescript-eslint/no-unused-vars, @typescript-eslint/no-this-alias -- JS de navegador sin compilar (ES5 con catch(e)) */
 (function () {
   'use strict';
@@ -190,6 +190,7 @@
     { r: 'flota', label: 'Flota', icon: '🚚', perm: 'vehicle.view' },
     { r: 'preventivo', label: 'Preventivo', icon: '⟳', perm: 'work_order.view' },
     { r: 'ots', label: 'Órdenes de trabajo', icon: '🔧', perm: 'work_order.view' },
+    { r: 'disponibilidad', label: 'Disponibilidad', icon: '▦', perm: 'kpi.view' },
     { r: 'cumplimiento', label: 'Cumplimiento inspección', icon: '☑', perm: 'work_order.view' },
     { r: 'ituran', label: 'Kilometraje Ituran', icon: '📡', perm: 'vehicle.change_status' },
     { r: 'usuarios', label: 'Usuarios', icon: '👤', perm: 'user.manage' },
@@ -282,6 +283,7 @@
       var stats = '';
       if (h.pm) stats += stat('Preventivos vencidos', h.pm.overdue, h.pm.overdue ? 'var(--danger)' : null, 'preventivo') + stat('Por ejecutar', h.pm.due, h.pm.due ? 'var(--warn)' : null, 'preventivo');
       if (h.pendingRequests != null) stats += stat('Avisos por revisar', h.pendingRequests, h.pendingRequests ? 'var(--warn)' : null, 'avisos');
+      if (h.availability) stats += stat('Disponibilidad del mes' + (h.availability.includePreventive ? '' : ' (sin preventivos)'), pct(h.availability.value), h.availability.value != null && h.availability.value < 0.95 ? 'var(--warn)' : 'var(--ok)', 'disponibilidad');
       if (h.daily) stats += stat('Inspección de hoy', h.daily.done + ' / ' + h.daily.expected, h.daily.done < h.daily.expected ? 'var(--warn)' : 'var(--ok)', 'cumplimiento');
       var ituran = '';
       if (h.ituran !== undefined) ituran = '<div class="card"><div class="row between"><h2 style="margin:0">Kilometraje Ituran</h2>' + link('ituran', 'Ver detalle') + '</div><p class="muted">' + (h.ituran.last ? 'Último reporte leído: ' + dt(h.ituran.last) : 'Aún no se ha leído ningún reporte.') + '</p></div>';
@@ -710,6 +712,87 @@
             + (v.inspections.length ? v.inspections.map(function (i) { return link('inspeccion-detalle/' + i.id, dt(i.performedAt)) + ' ' + badge(i.resultLabel, RESULT_TONE[i.result]) + ' <span class="small muted">' + esc(i.signatureName) + '</span>'; }).join('<br>') : (v.status === 'operational' || v.status === 'operational_restricted' ? badge('Sin inspección', 'b-warn') : '<span class="muted small">No aplica</span>')) + '</td></tr>';
         }).join('') + '</tbody></table></div></div>';
       $('#dd').onchange = function () { go('cumplimiento/' + this.value); };
+    });
+  };
+
+  // ── Disponibilidad (registro diario en días hábiles) ──
+  var MARK = { D: 'Disponible', C: 'FDS correctivo', P: 'FDS preventivo', S: 'Siniestro', A: 'FDS administrativo' };
+  var MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  function monthName(m) { return MONTHS[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4); }
+  VIEWS.disponibilidad = function (main, month0) {
+    var month = month0 || today().slice(0, 7), site = S.availSite || '';
+    return Promise.all([call('availability.month', { month: month, site: site }), call('availability.year', { year: Number(month.slice(0, 4)), site: site })]).then(function (res) {
+      var r = res[0], trend = res[1], f = r.fleet, edit = can('vehicle.change_status');
+      var wd = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
+      var head = r.days.map(function (d) { var x = new Date(d + 'T12:00:00'); return '<th class="dcell" title="' + day(d) + '">' + wd[x.getDay()] + '<br>' + Number(d.slice(8)) + '</th>'; }).join('');
+      var rows = r.vehicles.map(function (v) {
+        return '<tr><td class="sticky">' + link('vehiculo/' + v.id, '<b>' + esc(v.plate) + '</b>') + '<div class="small muted">' + esc(v.site) + '</div></td>'
+          + r.days.map(function (d) {
+            var m = v.marks[d];
+            if (!m) return '<td class="dcell"></td>';
+            return '<td class="dcell m-' + m.mark + (m.corrected ? ' fixed' : '') + (edit ? ' click' : '') + '" data-v="' + esc(v.id) + '" data-p="' + esc(v.plate) + '" data-d="' + d + '" data-m="' + m.mark + '" title="' + esc(day(d) + ' · ' + MARK[m.mark] + (m.note ? ' · ' + m.note : '')) + '">' + (m.mark === 'D' ? '' : m.mark) + '</td>';
+          }).join('')
+          + '<td class="num">' + v.c + '</td><td class="num">' + v.p + '</td><td class="num"><b>' + pct(v.availability) + '</b></td></tr>';
+      }).join('');
+      var bars = trend.map(function (t) {
+        var h = t.availability == null ? 0 : Math.max(4, Math.round((t.availability - 0.7) / 0.3 * 100));
+        return '<a href="#" data-go="disponibilidad/' + t.month + '" class="bar' + (t.month === month ? ' on' : '') + '" title="' + esc(monthName(t.month) + ': ' + pct(t.availability)) + '"><span class="v">' + pct(t.availability) + '</span><span class="b" style="height:' + Math.min(100, h) + '%"></span><span class="l">' + MONTHS[Number(t.month.slice(5)) - 1].slice(0, 3) + '</span></a>';
+      }).join('');
+      var prev = (function () { var y = Number(month.slice(0, 4)), m = Number(month.slice(5)) - 1; if (!m) { y--; m = 12; } return y + '-' + String(m).padStart(2, '0'); })();
+      var next = (function () { var y = Number(month.slice(0, 4)), m = Number(month.slice(5)) + 1; if (m > 12) { y++; m = 1; } return y + '-' + String(m).padStart(2, '0'); })();
+      var pol = r.policy.includePreventive ? 'Se descuentan las paradas correctivas y las preventivas.' : 'Se descuentan solo las paradas correctivas; las preventivas se muestran pero no restan (política ' + month.slice(0, 4) + ').';
+      main.innerHTML = '<div class="stack"><div class="row between"><div><h1>Disponibilidad de flota</h1><p class="muted">Registro diario en días hábiles: lunes a sábado, sin domingos ni festivos. ' + esc(pol) + '</p></div>'
+        + '<div class="row">' + (edit ? '<label class="btn secondary" style="cursor:pointer">Cargar cuadro Excel<input type="file" id="cx" accept=".xls,.xlsx" style="display:none"></label>' : '') + '<button class="btn secondary" id="gs">Exportar a Google Sheets</button><button class="btn secondary" id="csv">Descargar CSV</button>' + (can('admin.settings') ? '<button class="btn secondary" id="pol">Política</button>' : '') + '</div></div>'
+        + '<div class="row"><button class="btn secondary" data-go2="' + prev + '">←</button><input type="month" id="mm" value="' + month + '" style="width:auto"><button class="btn secondary" data-go2="' + next + '"' + (next > today().slice(0, 7) ? ' disabled' : '') + '>→</button>'
+        + '<select id="ss" style="max-width:220px">' + listOpts(S.cat.sites, 'id', 'name', site, 'Todas las sedes') + '</select></div>'
+        + '<div class="grid c4"><div class="card"><p class="small muted">Disponibilidad ' + esc(monthName(month)) + '</p><p class="stat num" style="color:' + (f.availability != null && f.availability < 0.95 ? 'var(--warn)' : 'var(--ok)') + '">' + pct(f.availability) + '</p><p class="small muted">Meta ≥ 95 %</p></div>'
+        + '<div class="card"><p class="small muted">' + (r.policy.includePreventive ? 'Sin contar preventivos' : 'Si se descontaran preventivos') + '</p><p class="stat num">' + pct(r.policy.includePreventive ? f.withoutPreventive : f.withPreventive) + '</p><p class="small muted">referencia</p></div>'
+        + '<div class="card"><p class="small muted">Días FDS correctivo / preventivo</p><p class="stat num">' + f.correctiveDays + ' / ' + f.preventiveDays + '</p><p class="small muted">de ' + f.requiredDays + ' vehículo-días</p></div>'
+        + '<div class="card"><p class="small muted">Días hábiles del mes</p><p class="stat num">' + r.days.length + '</p><p class="small muted">' + f.vehicles + ' vehículo(s)</p></div></div>'
+        + (trend.length > 1 ? '<div class="card"><h2>Tendencia ' + month.slice(0, 4) + '</h2><div class="bars">' + bars + '</div></div>' : '')
+        + '<div class="row small"><span class="legend m-D"></span>Disponible <span class="legend m-C">C</span>FDS correctivo <span class="legend m-P">P</span>FDS preventivo <span class="legend m-S">S</span>Siniestro <span class="legend m-A">A</span>Administrativo <span class="legend fixed"></span>Corregido a mano / cuadro' + (edit ? ' · <b>toque un día para corregirlo</b>' : '') + '</div>'
+        + (rows ? '<div class="table-wrap"><table class="avail"><thead><tr><th class="sticky">Placa</th>' + head + '<th>C</th><th>P</th><th>Disp.</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="card muted">Sin vehículos activos en el mes.</div>')
+        + '</div>';
+      $$('[data-go2]', main).forEach(function (b) { b.onclick = function () { go('disponibilidad/' + b.dataset.go2); }; });
+      $('#mm').onchange = function () { if (this.value) go('disponibilidad/' + this.value); };
+      $('#ss').onchange = function () { S.availSite = this.value; VIEWS.disponibilidad(main, month).catch(fail); };
+      $('#csv').onclick = function () {
+        var lines = [['Placa', 'Sede'].concat(r.days).concat(['FDS correctivo', 'FDS preventivo', 'Disponibilidad']).join(';')];
+        r.vehicles.forEach(function (v) { lines.push([v.plate, v.site].concat(r.days.map(function (d) { var m = v.marks[d]; return !m ? '' : m.mark === 'D' ? '' : m.mark === 'C' || m.mark === 'P' ? 'FDS-' + m.mark : m.mark; })).concat([v.c, v.p, v.availability == null ? '' : String(Math.round(v.availability * 1000) / 10).replace('.', ',') + '%']).join(';')); });
+        lines.push(['FLOTA', ''].concat(r.days.map(function () { return ''; })).concat([f.correctiveDays, f.preventiveDays, f.availability == null ? '' : String(Math.round(f.availability * 1000) / 10).replace('.', ',') + '%']).join(';'));
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+        a.download = 'Disponibilidad ' + month + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+      };
+      $('#gs').onclick = function () {
+        var w = window.open('', '_blank');
+        call('availability.export', { month: month, site: site }).then(function (x) { if (w) w.location.href = x.url; else toast('Hoja creada en la carpeta CMMS OLAST: ' + x.url); }, function (e) { if (w) w.close(); fail(e); });
+      };
+      if ($('#pol')) $('#pol').onclick = function () {
+        modal('Política de disponibilidad', '<p>En 2026 el registro <b>no descuenta las paradas preventivas</b>, igual que el cuadro que se lleva este año. Para incluirlas a partir de un año (sin cambiar los meses anteriores), indíquelo aquí.</p>'
+          + '<label class="field"><span>Descontar preventivos desde el año</span><select id="py">' + opts({ 2027: '2027', 2028: '2028', 2029: '2029' }, String(r.policy.includePreventiveFrom || ''), 'Nunca (solo correctivas)') + '</select></label>', 'Guardar', function (m) {
+          return call('availability.policy', { fromYear: val('#py', m) || null }).then(function () { toast('Política guardada'); VIEWS.disponibilidad(main, month); });
+        });
+      };
+      if ($('#cx')) $('#cx').onchange = function () {
+        var file = this.files && this.files[0]; if (!file) return;
+        fileBase64(file).then(function (b64) { return call('availability.import', { filename: file.name, base64: b64 }); }).then(function (x) {
+          modal('Cuadro cargado', '<p>' + x.vehicles + ' vehículo(s) · ' + x.days + ' día(s) registrados.</p><div class="table-wrap"><table><thead><tr><th>Mes</th><th>Vehículos</th><th>FDS correctivo</th><th>FDS preventivo</th><th>Según el cuadro</th></tr></thead><tbody>'
+            + x.months.map(function (m) { return '<tr><td>' + esc(monthName(m.month)) + '</td><td class="num">' + m.vehicles + '</td><td class="num">' + m.correctiveDays + '</td><td class="num">' + m.preventiveDays + '</td><td class="num">' + pct(m.availability) + '</td></tr>'; }).join('') + '</tbody></table></div>'
+            + x.warnings.map(function (w) { return '<div class="alert warn">' + esc(w) + '</div>'; }).join(''));
+          VIEWS.disponibilidad(main, month);
+        }, fail);
+      };
+      if (edit) $$('td.click', main).forEach(function (td) {
+        td.onclick = function () {
+          var d = td.dataset;
+          modal(d.p + ' · ' + day(d.d), '<p class="muted">Hoy: ' + esc(MARK[d.m]) + (td.classList.contains('fixed') ? ' (corregido)' : ' (según los estados del vehículo)') + '</p>'
+            + '<label class="field"><span>Registrar como</span><select id="mk">' + opts({ D: MARK.D, C: MARK.C, P: MARK.P, S: MARK.S, A: MARK.A, '': 'Quitar corrección (volver al cálculo)' }, td.classList.contains('fixed') ? d.m : (d.m === 'D' ? 'C' : 'D')) + '</select></label>'
+            + '<label class="field"><span>Motivo (OT, taller, observación)</span><input id="mn"></label>', 'Guardar', function (m) {
+            return call('availability.mark', { vehicleId: d.v, day: d.d, mark: val('#mk', m) || null, note: val('#mn', m) || null }).then(function () { toast('Día registrado'); VIEWS.disponibilidad(main, month); });
+          });
+        };
+      });
     });
   };
 
