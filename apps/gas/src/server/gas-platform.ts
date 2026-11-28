@@ -85,9 +85,8 @@ function findPart(part: GmailPart): GmailPart | null {
  * Busca en el Gmail de la cuenta dueña (API de Gmail, SOLO LECTURA) los correos con el reporte de Ituran
  * recibidos desde `since`. No marca, no mueve ni borra correos.
  */
-export function gmailReportFinder(since: Date): MailReport[] {
+export function gmailReportFinder(since: Date, sender: string | null): MailReport[] {
   const days = Math.max(1, Math.ceil((Date.now() - since.getTime()) / 86_400_000));
-  const sender = props().getProperty('ITURAN_FROM');
   const q = `has:attachment filename:vehicles_management newer_than:${days}d${sender ? ` from:${sender}` : ''}`;
   const list = Gmail.Users.Messages.list('me', { q, maxResults: 20 }).messages ?? [];
   const out: MailReport[] = [];

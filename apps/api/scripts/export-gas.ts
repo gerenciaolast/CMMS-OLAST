@@ -18,14 +18,14 @@ const n = (x: unknown) => (x == null ? null : Number(x));
 async function main() {
   const out = process.argv[2] ?? 'cmms-migracion.json';
   const [sites, roles, users, userSites, types, models, docTypes, vehicles, statusLog, readings, drivers, vDrivers, vDocs, plans, routines, routineTasks, schedules,
-    requests, orders, tasks, failures, events, attachments, templates, items, inspections, results, counters, notifications, telematics, suppliers] = await Promise.all([
+    requests, orders, tasks, failures, events, attachments, templates, items, inspections, results, counters, notifications, telematics, suppliers, siteLog] = await Promise.all([
     prisma.site.findMany({ where: { deletedAt: null } }), prisma.role.findMany(), prisma.user.findMany({ where: { deletedAt: null } }), prisma.userSite.findMany(),
     prisma.vehicleType.findMany(), prisma.vehicleModel.findMany(), prisma.documentType.findMany(), prisma.vehicle.findMany(), prisma.vehicleStatusLog.findMany(),
     prisma.meterReading.findMany({ where: { meterType: 'odometer' } }), prisma.driver.findMany(), prisma.vehicleDriver.findMany(), prisma.vehicleDocument.findMany(),
     prisma.maintenancePlan.findMany(), prisma.pmRoutine.findMany(), prisma.pmRoutineTask.findMany(), prisma.vehiclePmSchedule.findMany(),
     prisma.workRequest.findMany(), prisma.workOrder.findMany({ include: { supplier: true } }), prisma.workOrderTask.findMany(), prisma.failureRecord.findMany(), prisma.workOrderEvent.findMany(),
     prisma.attachment.findMany(), prisma.checklistTemplate.findMany(), prisma.checklistItem.findMany(), prisma.inspection.findMany(), prisma.inspectionResult.findMany(),
-    prisma.counter.findMany(), prisma.notification.findMany(), prisma.telematicsImport.findMany(), prisma.supplier.findMany(),
+    prisma.counter.findMany(), prisma.notification.findMany(), prisma.telematicsImport.findMany(), prisma.supplier.findMany(), prisma.vehicleSiteLog.findMany(),
   ]);
 
   const roleCode = new Map(roles.map((r) => [r.id, r.code]));
@@ -79,6 +79,7 @@ async function main() {
       attributes: { ...(v.attributes as object), internalCode: v.internalCode, registrationCity: v.registrationCity, costCenter: v.costCenter, acquisitionDate: dayOf(v.acquisitionDate), inServiceDate: dayOf(v.inServiceDate) },
       notes: v.notes, retiredAt: dayOf(v.retiredAt), createdAt: iso(v.createdAt), updatedAt: iso(v.updatedAt),
     })),
+    site_log: siteLog.map((l) => ({ id: l.id, vehicleId: l.vehicleId, siteId: l.siteId, startedAt: iso(l.startedAt), endedAt: iso(l.endedAt), reason: l.reason, userId: l.userId })),
     status_log: statusLog.map((l) => ({ id: l.id, vehicleId: l.vehicleId, status: l.status, reason: l.reason, startedAt: iso(l.startedAt), endedAt: iso(l.endedAt), workOrderId: l.workOrderId, userId: l.userId, source: l.source })),
     readings: readings.map((r) => ({ id: r.id, vehicleId: r.vehicleId, value: r.value, readAt: iso(r.readAt), source: r.source, isFlagged: r.isFlagged, flagReason: r.flagReason, userId: r.userId, createdAt: iso(r.createdAt) })),
     drivers: drivers.map((d) => ({ id: d.id, fullName: d.fullName, documentId: d.documentId, phone: d.phone, licenseCategory: d.licenseCategory, licenseExpiry: dayOf(d.licenseExpiry), siteId: d.siteId, userId: d.userId, active: d.active })),

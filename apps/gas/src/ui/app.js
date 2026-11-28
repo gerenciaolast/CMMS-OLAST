@@ -194,6 +194,7 @@
     { r: 'cumplimiento', label: 'Cumplimiento inspección', icon: '☑', perm: 'work_order.view' },
     { r: 'ituran', label: 'Kilometraje Ituran', icon: '📡', perm: 'vehicle.change_status' },
     { r: 'usuarios', label: 'Usuarios', icon: '👤', perm: 'user.manage' },
+    { r: 'configuracion', label: 'Configuración', icon: '⚙', perm: 'admin.settings' },
   ];
 
   function go(path) {
@@ -298,9 +299,38 @@
     function stat(label, value, color, to) { return '<a class="card" href="#" data-go="' + to + '" style="text-decoration:none;color:inherit"><p class="small muted">' + esc(label) + '</p><p class="stat num"' + (color ? ' style="color:' + color + '"' : '') + '>' + esc(value) + '</p></a>'; }
   };
 
+  // ── Ingreso y edición de vehículos ──
+  var OWNERSHIP = { own: 'Propio', leasing: 'Leasing', rental: 'Renting', third_party: 'Tercero' };
+  function vehicleForm(v, preset) {
+    v = v || {}; preset = preset || {};
+    var m = v.model || {}, attrs = v.attributes || {}, isNew = !v.id;
+    var f = function (id, label, value, extra) { return '<label class="field"><span>' + label + '</span><input id="' + id + '" value="' + esc(value == null ? '' : value) + '"' + (extra || '') + '></label>'; };
+    var body = (isNew ? '<div class="grid c2">' + f('fp', 'Placa', preset.plate || '', ' autocapitalize="characters"') + '<label class="field"><span>Sede</span><select id="fs">' + listOpts(S.cat.sites, 'id', 'name', preset.siteId || '', 'Seleccione') + '</select></label></div>' : '')
+      + '<div class="grid c2">' + f('fmk', 'Marca', m.make || preset.make || '') + f('fmd', 'Línea', m.model || preset.model || '') + '</div>'
+      + '<div class="grid c2"><label class="field"><span>Tipo</span><select id="ft">' + listOpts(S.cat.vehicleTypes, 'code', 'name', m.typeCode || preset.typeCode || 'CAR', 'Seleccione') + '</select></label>' + f('fy', 'Modelo (año)', v.year || preset.year || '', ' inputmode="numeric"') + '</div>'
+      + '<div class="grid c2"><label class="field"><span>Propiedad</span><select id="fo">' + opts(OWNERSHIP, v.ownership || 'own') + '</select></label>' + f('fh', 'Titular / propietario', v.titleHolder || preset.titleHolder || '') + '</div>'
+      + '<div class="grid c2">' + f('fsv', 'Servicio (público / particular)', v.serviceType) + f('fc', 'Color', v.color) + '</div>'
+      + '<div class="grid c2">' + f('fv', 'VIN / chasis', v.vin) + f('fe', 'N.º motor', v.engineNumber) + '</div>'
+      + '<div class="grid c2">' + f('fl', 'N.º licencia de tránsito', attrs.licenseNumber) + f('fk', 'Capacidad de carga (kg)', v.loadCapacityKg, ' inputmode="numeric"') + '</div>'
+      + '<div class="grid c2">' + f('fmb', 'Mantenimiento a cargo de', attrs.maintenanceBy || (preset.maintenanceBy || 'OLAST')) + (isNew ? f('fkm', 'Kilometraje actual', preset.km || '', ' inputmode="numeric"') : '') + '</div>'
+      + (isNew ? '<label class="field"><span>Fecha de ingreso a la flota</span><input id="fd" type="date" value="' + today() + '"></label>' : '')
+      + '<label class="field"><span>Observaciones</span><textarea id="fn" rows="2">' + esc(v.notes || '') + '</textarea></label>';
+    modal(isNew ? 'Ingresar vehículo a la flota' : 'Editar ficha · ' + v.plate, body, isNew ? 'Ingresar' : 'Guardar', function (mm) {
+      var data = {
+        make: val('#fmk', mm), model: val('#fmd', mm), typeCode: val('#ft', mm), year: num('#fy', mm), ownership: val('#fo', mm), titleHolder: val('#fh', mm), serviceType: val('#fsv', mm),
+        color: val('#fc', mm), vin: val('#fv', mm), engineNumber: val('#fe', mm), loadCapacityKg: num('#fk', mm), notes: val('#fn', mm),
+        attributes: { licenseNumber: val('#fl', mm) || null, maintenanceBy: val('#fmb', mm) || null },
+      };
+      if (isNew) return call('vehicles.create', Object.assign(data, { plate: val('#fp', mm), siteId: val('#fs', mm), currentOdometer: num('#fkm', mm), startedAt: val('#fd', mm) })).then(function (r) {
+        toast('Vehículo ' + r.plate + ' ingresado. Asígnele plan preventivo y criticidad.'); go('vehiculo/' + r.id);
+      });
+      return call('vehicles.update', Object.assign(data, { id: v.id })).then(function () { toast('Ficha actualizada'); render(); });
+    });
+  }
+
   // ── Flota ──
   VIEWS.flota = function (main) {
-    main.innerHTML = '<div class="stack"><div class="row between"><div><h1>Flota</h1><p class="muted" id="count"></p></div></div>'
+    main.innerHTML = '<div class="stack"><div class="row between"><div><h1>Flota</h1><p class="muted" id="count"></p></div>' + (can('vehicle.edit') ? '<button class="btn" id="nv">Ingresar vehículo</button>' : '') + '</div>'
       + '<div class="row"><input id="q" placeholder="Buscar placa" style="max-width:200px"><select id="site" style="max-width:220px">' + listOpts(S.cat.sites, 'id', 'name', '', 'Todas las sedes') + '</select>'
       + '<select id="st" style="max-width:260px">' + opts(STATUS, '', 'Estados activos') + '</select></div><div id="list"></div></div>';
     var load = function () {
@@ -316,6 +346,7 @@
           }).join('') + '</tbody></table></div>' : '<div class="card muted">No hay vehículos con ese filtro.</div>';
       });
     };
+    if ($('#nv')) $('#nv').onclick = function () { vehicleForm(null); };
     var t; $('#q').oninput = function () { clearTimeout(t); t = setTimeout(function () { load().catch(fail); }, 300); };
     $('#site').onchange = $('#st').onchange = function () { load().catch(fail); };
     return load();
@@ -330,6 +361,9 @@
       if (can('work_request.create')) actions.push('<button class="btn secondary" id="aReq">Reportar falla</button>');
       if (can('work_order.plan')) actions.push('<button class="btn secondary" id="aWo">Nueva OT</button>');
       if (can('vehicle.change_status')) actions.push('<button class="btn secondary" id="aSt">Cambiar estado</button>');
+      if (can('vehicle.edit') && v.status !== 'retired') actions.push('<button class="btn secondary" id="aEdit">Editar ficha</button>');
+      if (can('vehicle.edit') && v.status !== 'retired') actions.push('<button class="btn secondary" id="aSite">Trasladar de sede</button>');
+      if (can('vehicle.edit') && v.status === 'retired') actions.push('<button class="btn" id="aBack">Reingresar a la flota</button>');
       if (can('vehicle.edit')) actions.push('<button class="btn secondary" id="aCrit">Criticidad</button>');
       if (can('vehicle.edit')) actions.push('<button class="btn secondary" id="aDrv">Conductores</button>');
       var missing = d.missing.length ? '<div class="alert warn"><b>Datos por completar:</b> ' + d.missing.map(function (x) { return esc(x.label); }).join(', ') + '</div>' : '';
@@ -337,7 +371,7 @@
         ['Marca / línea', m ? m.make + ' ' + m.model : '—'], ['Tipo', d.type ? d.type.name : '—'], ['Modelo (año)', v.year], ['Sede', d.site], ['Color', v.color],
         ['Servicio', v.serviceType], ['VIN / chasis', v.vin], ['N.º motor', v.engineNumber], ['Propiedad', ({ own: 'Propio', leasing: 'Leasing', rental: 'Renting', third_party: 'Tercero' })[v.ownership] || v.ownership],
         ['Titular', v.titleHolder], ['Capacidad de carga', v.loadCapacityKg ? Number(v.loadCapacityKg).toLocaleString('es-CO') + ' kg' : null],
-        ['Licencia de tránsito', attrs.licenseNumber], ['Cilindraje', attrs.displacementCc ? attrs.displacementCc + ' cc' : null], ['Combustible', attrs.fuelType], ['Carrocería', attrs.bodyType],
+        ['Licencia de tránsito', attrs.licenseNumber], ['Mantenimiento a cargo de', attrs.maintenanceBy], ['Cilindraje', attrs.displacementCc ? attrs.displacementCc + ' cc' : null], ['Combustible', attrs.fuelType], ['Carrocería', attrs.bodyType],
         ['Criticidad', v.criticality ? v.criticality + (v.criticalityScore && v.criticalityScore.score ? ' (puntaje ' + v.criticalityScore.score + ')' : '') : null],
       ].map(function (x) { return '<div><dt>' + esc(x[0]) + '</dt><dd>' + (x[1] == null || x[1] === '' ? '<span class="muted">—</span>' : esc(x[1])) + '</dd></div>'; }).join('');
       var docs = d.documents.map(function (x) {
@@ -356,13 +390,14 @@
       }).join('');
       var readings = d.readings.map(function (r) {
         return '<tr><td>' + dt(r.readAt) + '</td><td class="num">' + km(r.value) + '</td><td>' + esc(SOURCE[r.source] || r.source) + '</td><td>' + (r.isFlagged ? badge('A validar', 'b-warn') + '<div class="small muted">' + esc(r.flagReason) + '</div>' : '') + '</td>'
-          + '<td>' + (r.isFlagged && can('vehicle.change_status') ? '<button class="btn secondary" data-val="' + esc(r.id) + '">Validar</button>' : '') + '</td></tr>';
+          + '<td>' + (r.isFlagged && can('vehicle.change_status') ? '<div class="row"><button class="btn secondary" data-val="' + esc(r.id) + '">Validar</button><button class="btn secondary" data-rej="' + esc(r.id) + '" data-km="' + esc(r.value) + '">Descartar</button></div>' : '') + '</td></tr>';
       }).join('');
       var orders = d.orders.map(function (o) {
         return '<tr><td>' + link('ot/' + o.id, '<b>' + esc(o.number) + '</b>') + '</td><td>' + esc(WO_TYPE[o.type] || o.type) + '</td><td>' + badge(WO_STATUS[o.status], WO_TONE[o.status]) + '</td><td>' + esc(o.description) + '</td><td>' + day(o.date) + '</td>' + (d.totals ? '<td class="num">' + money(o.totalCost) + '</td>' : '') + '</tr>';
       }).join('');
       var insp = d.inspections.map(function (i) { return '<li>' + link('inspeccion-detalle/' + i.id, dt(i.performedAt)) + ' · ' + badge(RESULT[i.result], RESULT_TONE[i.result]) + ' · ' + km(i.odometer) + ' · ' + esc(i.signatureName) + (i.defects ? ' · ' + i.defects + ' defecto(s)' : '') + '</li>'; }).join('');
       var drivers = d.drivers.map(function (x) { return '<li><b>' + esc(x.fullName) + '</b>' + (x.isPrimary ? ' ' + badge('Principal', 'b-brand') : '') + '<div class="small muted">' + esc(x.phone || '') + (x.licenseExpiry ? ' · licencia vence ' + day(x.licenseExpiry) : '') + '</div></li>'; }).join('');
+      var sitesHist = (d.sites || []).map(function (x) { return '<li><b>' + esc(x.site) + '</b> <span class="small muted">' + day(x.startedAt) + (x.endedAt ? ' → ' + day(x.endedAt) : ' · actual') + '</span>' + (x.reason ? '<div class="small">' + esc(x.reason) + '</div>' : '') + '</li>'; }).join('');
       var log = d.statusLog.map(function (x) { return '<li>' + statusBadge(x.status) + ' <span class="small muted">' + dt(x.startedAt) + (x.endedAt ? ' → ' + dt(x.endedAt) : ' · actual') + '</span><div class="small">' + esc(x.reason || '') + '</div></li>'; }).join('');
       var reqs = d.openRequests.map(function (r) { return '<li><b>' + esc(r.number) + '</b> · ' + esc(r.description) + ' <span class="small muted">' + dt(r.reportedAt) + '</span></li>'; }).join('');
 
@@ -382,7 +417,8 @@
         + '<div class="grid c2"><div class="card"><h2>Lecturas de kilometraje</h2>' + (readings ? '<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Km</th><th>Fuente</th><th></th><th></th></tr></thead><tbody>' + readings + '</tbody></table></div>' : '<p class="muted">Sin lecturas.</p>') + '</div>'
         + '<div class="card"><h2>Inspecciones recientes</h2>' + (insp ? '<ul class="list">' + insp + '</ul>' : '<p class="muted">Sin inspecciones.</p>') + '</div>'
         + '<div class="card"><h2>Conductores</h2>' + (drivers ? '<ul class="list">' + drivers + '</ul>' : '<p class="muted">Sin conductores asignados.</p>') + '</div>'
-        + '<div class="card"><h2>Historial de estados</h2>' + (log ? '<ul class="list">' + log + '</ul>' : '<p class="muted">Sin cambios registrados.</p>') + '</div></div></div>';
+        + '<div class="card"><h2>Historial de estados</h2>' + (log ? '<ul class="list">' + log + '</ul>' : '<p class="muted">Sin cambios registrados.</p>') + '</div>'
+        + '<div class="card"><h2>Historial de sedes</h2>' + (sitesHist ? '<ul class="list">' + sitesHist + '</ul>' : '<p class="muted">Siempre en ' + esc(d.site) + '.</p>') + '</div></div></div>';
 
       var reload = function () { return VIEWS.vehiculo(main, id); };
       var bind = function (sel, fn) { var el = $(sel, main); if (el) el.onclick = fn; };
@@ -395,6 +431,22 @@
         });
       });
       bind('#aReq', function () { newRequest(v.id); });
+      bind('#aEdit', function () { vehicleForm(Object.assign({}, v, { model: m })); });
+      bind('#aSite', function () {
+        modal('Trasladar ' + v.plate + ' de sede', '<p class="muted">Sede actual: <b>' + esc(d.site) + '</b>. Desde la fecha del traslado, el vehículo cuenta en la nueva sede (disponibilidad, OT y avisos).</p>'
+          + '<label class="field"><span>Nueva sede</span><select id="ts">' + listOpts(S.cat.sites.filter(function (x) { return x.id !== v.siteId; }), 'id', 'name', '', 'Seleccione') + '</select></label>'
+          + '<label class="field"><span>Desde</span><input id="td" type="date" value="' + today() + '" max="' + today() + '"></label>'
+          + '<label class="field"><span>Motivo</span><input id="tr" placeholder="Ej.: refuerzo de la operación en la sede"></label>', 'Trasladar', function (mm) {
+          return call('vehicles.transfer', { id: id, siteId: val('#ts', mm), date: val('#td', mm), reason: val('#tr', mm) }).then(function (r) { toast(v.plate + ' ahora está en ' + r.site); reload(); });
+        });
+      });
+      bind('#aBack', function () {
+        modal('Reingresar ' + v.plate, '<label class="field"><span>Sede</span><select id="bs">' + listOpts(S.cat.sites, 'id', 'name', v.siteId) + '</select></label>'
+          + '<label class="field"><span>Kilometraje actual</span><input id="bk" inputmode="numeric" value="' + esc(v.currentOdometer || '') + '"></label>'
+          + '<label class="field"><span>Motivo</span><input id="br" placeholder="Ej.: regresa del taller / nuevo contrato"></label>', 'Reingresar', function (mm) {
+          return call('vehicles.reactivate', { id: id, siteId: val('#bs', mm), currentOdometer: num('#bk', mm), reason: val('#br', mm) }).then(function () { toast(v.plate + ' reingresó a la flota'); reload(); });
+        });
+      });
       bind('#aWo', function () { newOrder(v.id); });
       bind('#aSt', function () {
         modal('Cambiar estado · ' + v.plate, '<label class="field"><span>Nuevo estado</span><select id="ns">' + opts(STATUS, v.status) + '</select></label><label class="field"><span>Motivo</span><textarea id="nr" rows="3"></textarea></label>', 'Cambiar', function (mm) {
@@ -432,6 +484,13 @@
       });
       $$('[data-val]', main).forEach(function (b) {
         b.onclick = function () { if (confirm('¿Confirma que esta lectura es correcta? Pasará a ser el kilometraje vigente.')) call('vehicles.validateReading', { id: id, readingId: b.dataset.val }).then(function () { toast('Lectura validada'); reload(); }, fail); };
+      });
+      $$('[data-rej]', main).forEach(function (b) {
+        b.onclick = function () {
+          modal('Descartar lectura de ' + km(b.dataset.km), '<p>La lectura se elimina y no afecta el kilometraje ni el preventivo.</p><label class="field"><span>Motivo</span><input id="rjr" placeholder="Ej.: error del reporte de Ituran, corregido"></label>', 'Descartar', function (mm) {
+            return call('vehicles.rejectReading', { id: id, readingId: b.dataset.rej, reason: val('#rjr', mm) }).then(function () { toast('Lectura descartada'); reload(); });
+          }, true);
+        };
       });
       $$('[data-base]', main).forEach(function (b) {
         b.onclick = function () {
@@ -806,10 +865,11 @@
         + (s ? '<div class="card"><h2>Último reporte · ' + dt(last.receivedAt) + '</h2><p class="muted small">' + esc(last.filename || '') + ' · ' + (last.source === 'ituran_email' ? 'leído del correo' : 'cargado manualmente') + '</p>'
           + '<div class="grid c4" style="margin:12px 0"><div><p class="small muted">En el reporte</p><p class="stat num">' + s.vehicles + '</p></div><div><p class="small muted">Actualizados</p><p class="stat num" style="color:var(--ok)">' + s.updated.length + '</p></div><div><p class="small muted">Sin cambio</p><p class="stat num">' + s.unchanged.length + '</p></div><div><p class="small muted">OT preventivas</p><p class="stat num">' + s.pmGenerated.length + '</p></div></div>'
           + list('A validar', s.flagged, function (x) { return esc(x.plate) + ' ' + km(x.km); }, 'warn') + list('Rechazados (menor al vigente)', s.rejected, function (x) { return esc(x.plate) + ' ' + km(x.km) + ' vs ' + km(x.current); }, 'danger')
-          + list('Placas que no están en la flota', s.unknownPlates, function (x) { return esc(x.plate) + ' ' + km(x.km); }, 'warn') + list('OT generadas', s.pmGenerated, function (x) { return esc(x); }, 'ok') + '</div>' : '<div class="card muted">Aún no se ha procesado ningún reporte.</div>')
+          + list('Placas que no están en la flota', s.unknownPlates, function (x) { return esc(x.plate) + ' ' + km(x.km) + (can('vehicle.edit') ? ' <a href="#" data-new="' + esc(x.plate) + '" data-km="' + esc(x.km) + '">Ingresar a la flota</a>' : ''); }, 'warn') + list('OT generadas', s.pmGenerated, function (x) { return esc(x); }, 'ok') + '</div>' : '<div class="card muted">Aún no se ha procesado ningún reporte.</div>')
         + '<div class="card"><h2>Historial</h2><div class="table-wrap"><table><thead><tr><th>Recibido</th><th>Origen</th><th>Estado</th><th>Resultado</th></tr></thead><tbody>'
         + st.history.map(function (h) { var x = h.summary || {}; return '<tr><td>' + dt(h.receivedAt) + '</td><td>' + (h.source === 'ituran_email' ? 'Correo' : 'Carga manual') + '</td><td>' + badge(h.status === 'processed' ? 'Procesado' : 'Error', h.status === 'processed' ? 'b-ok' : 'b-danger') + '</td><td class="small">' + (x.error ? esc(x.error) : (x.updated ? x.updated.length : 0) + ' actualizados · ' + (x.flagged ? x.flagged.length : 0) + ' a validar') + '</td></tr>'; }).join('')
         + '</tbody></table></div></div></div>';
+      $$('[data-new]', main).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); e.stopPropagation(); vehicleForm(null, { plate: a.dataset.new, km: a.dataset.km }); }; });
       $('#chk').onclick = function () {
         call('ituran.checkMail').then(function (r) {
           if (r.error) return toast('Error leyendo el correo: ' + r.error, 'danger');
@@ -820,6 +880,22 @@
       $('#up').onchange = function () {
         var f = this.files && this.files[0]; if (!f) return;
         fileBase64(f).then(function (b64) { return call('ituran.upload', { filename: f.name, base64: b64 }); }).then(function (r) { toast(r.updated.length + ' vehículo(s) actualizados'); VIEWS.ituran(main); }, fail);
+      };
+    });
+  };
+
+  // ── Configuración ──
+  VIEWS.configuracion = function (main) {
+    return call('settings.get').then(function (c) {
+      main.innerHTML = '<div class="stack" style="max-width:720px"><div><h1>Configuración</h1><p class="muted">Ajustes generales del CMMS (solo administrador).</p></div>'
+        + '<div class="card stack"><h2>Alertas por correo</h2><p class="muted small">Las alarmas (preventivos por vencer, defectos críticos, avisos de falla, reporte de Ituran) llegan a los usuarios con el permiso correspondiente que tengan correo. Aquí puede agregar otros buzones que también las reciben, separados por coma.</p>'
+        + '<label class="field"><span>Destinatarios adicionales</span><textarea id="cr" rows="2">' + esc(c.extraRecipients) + '</textarea></label></div>'
+        + '<div class="card stack"><h2>Reporte de Ituran</h2><p class="muted small">Solo se leen los correos de este remitente con el archivo Vehicles_Management.</p>'
+        + '<label class="field"><span>Remitente</span><input id="cf" type="email" value="' + esc(c.ituranFrom) + '"></label></div>'
+        + '<div class="card"><h2>Disponibilidad</h2><p class="muted small">' + (c.includePreventiveFrom ? 'Se descuentan las paradas preventivas desde ' + c.includePreventiveFrom + '.' : 'No se descuentan las paradas preventivas (política 2026).') + ' Se cambia en Disponibilidad → Política.</p></div>'
+        + '<div><button class="btn" id="cs">Guardar</button></div></div>';
+      $('#cs').onclick = function () {
+        call('settings.save', { extraRecipients: val('#cr'), ituranFrom: val('#cf') }).then(function () { toast('Configuración guardada'); }, fail);
       };
     });
   };

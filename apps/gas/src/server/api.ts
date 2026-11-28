@@ -8,6 +8,8 @@ import * as M from './maintenance';
 import * as I from './inspections';
 import { importIturanGrid, ituranStatus, type ReportFinder, checkMail } from './ituran';
 import * as AV from './availability';
+import * as F from './fleet';
+import { ITURAN_SENDER } from './ituran';
 import type { DocumentType, Driver, Notification, Site, VehicleModel, VehicleType } from './schema';
 
 /**
@@ -33,7 +35,7 @@ export function cellDay(p: Platform, v: unknown): string | null {
 }
 
 export const READ_ONLY = new Set([
-  'me', 'catalogs', 'vehicles.list', 'vehicles.get', 'pm.forecast', 'pm.plans', 'pm.vehicle', 'requests.list', 'orders.list', 'orders.get',
+  'me', 'catalogs', 'settings.get', 'vehicles.list', 'vehicles.get', 'pm.forecast', 'pm.plans', 'pm.vehicle', 'requests.list', 'orders.list', 'orders.get',
   'availability.month', 'availability.year', 'inspections.mine', 'inspections.start', 'inspections.get', 'inspections.daily', 'ituran.status', 'notifications.list', 'users.list', 'home',
 ]);
 
@@ -65,6 +67,30 @@ export function handlers(deps: ApiDeps): Record<string, Handler> {
     'vehicles.criticality': (ctx, a) => V.setCriticality(ctx, String(a.id), a.criteria as never),
     'vehicles.document': (ctx, a) => V.upsertDocument(ctx, String(a.id), String(a.typeCode), a.doc as never),
     'vehicles.drivers': (ctx, a) => V.setDrivers(ctx, String(a.id), (a.driverIds as string[]) ?? [], s(a, 'primaryId') ?? null),
+
+    'vehicles.create': (ctx, a) => F.createVehicle(ctx, a as never),
+    'vehicles.update': (ctx, a) => F.updateVehicle(ctx, String(a.id), a as never),
+    'vehicles.transfer': (ctx, a) => F.transferVehicle(ctx, String(a.id), a as never),
+    'vehicles.reactivate': (ctx, a) => F.reactivateVehicle(ctx, String(a.id), a as never),
+    'vehicles.rejectReading': (ctx, a) => F.rejectReading(ctx, String(a.id), String(a.readingId), String(a.reason ?? '')),
+
+    'settings.get': (ctx) => {
+      need(ctx, 'admin.settings');
+      const get = (k: string) => String(ctx.db.get<{ key: string; value: string }>('settings', k)?.value ?? '');
+      return { extraRecipients: get('alerts.extraRecipients'), ituranFrom: get('ituran.from') || ITURAN_SENDER, includePreventiveFrom: AV.policy(ctx).includePreventiveFrom };
+    },
+    'settings.save': (ctx, a) => {
+      need(ctx, 'admin.settings');
+      const emails = String(a.extraRecipients ?? '').split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+      const bad = emails.filter((x) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+      if (bad.length) throw new AppError('VALIDATION_ERROR', `Correo inválido: ${bad.join(', ')}`);
+      const from = String(a.ituranFrom ?? '').trim().toLowerCase();
+      if (from && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(from)) throw new AppError('VALIDATION_ERROR', 'Remitente de Ituran inválido');
+      for (const [key, value] of [['alerts.extraRecipients', emails.join(', ')], ['ituran.from', from]] as const) {
+        if (ctx.db.get('settings', key)) ctx.db.update('settings', key, { value }); else ctx.db.insert('settings', { key, value });
+      }
+      return { extraRecipients: emails.join(', '), ituranFrom: from || ITURAN_SENDER };
+    },
 
     'pm.forecast': (ctx, a) => PM.forecast(ctx, (a.statuses as string[]) ?? undefined),
     'pm.plans': (ctx) => PM.plans(ctx),

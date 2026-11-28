@@ -2,7 +2,8 @@ import { isNonWorkingDay, normalizePlate } from '@cmms/domain';
 import { UNAVAILABLE_FOR_AVAILABILITY, type VehicleStatus } from '@cmms/shared';
 import { AppError } from './platform';
 import { audit, inScope, need, scopedVehicle, siteName, type Ctx } from './context';
-import type { AvailabilityMark, StatusLog, Vehicle, WorkOrder } from './schema';
+import type { AvailabilityMark, SiteLog, StatusLog, Vehicle, WorkOrder } from './schema';
+import { siteOnDay } from './fleet';
 
 /**
  * Registro de disponibilidad de la flota (doc 05 · KPI 1), con la política de OLAST:
@@ -93,24 +94,31 @@ export function monthReport(ctx: Ctx, month: string, f: { site?: string } = {}) 
   const includePm = pol.includes(month);
   const logs = ctx.db.all<StatusLog>('status_log');
   const marks = ctx.db.all<AvailabilityMark>('availability_marks').filter((m) => m.day.startsWith(month));
-  const vehicles = ctx.db.all<Vehicle>('vehicles').filter((v) => inScope(ctx.user, v) && (!f.site || v.siteId === f.site)).sort((a, b) => a.plate.localeCompare(b.plate));
+  const siteLogs = ctx.db.all<SiteLog>('site_log');
+  // La sede se toma día por día del historial de traslados: un vehículo trasladado a mitad de mes suma en cada sede sus días.
+  const vehicles = ctx.db.all<Vehicle>('vehicles').filter((v) => inScope(ctx.user, v) || siteLogs.some((l) => l.vehicleId === v.id && inScope(ctx.user, { siteId: l.siteId }))).sort((a, b) => a.plate.localeCompare(b.plate));
   let required = 0, c = 0, p = 0;
   const rows = vehicles.map((v) => {
     const intervals = classify(ctx, logs.filter((l) => l.vehicleId === v.id));
     const own = new Map(marks.filter((m) => m.vehicleId === v.id).map((m) => [m.day, m]));
+    const vLogs = siteLogs.filter((l) => l.vehicleId === v.id);
+    const sites = new Set<string>();
     const out: Record<string, { mark: DayMark; corrected: boolean; note: string | null }> = {};
     const t = { required: 0, c: 0, p: 0, s: 0, a: 0 };
     for (const d of days) {
+      const site = siteOnDay(vLogs, v.siteId, dayStart(d));
+      if ((f.site && site !== f.site) || !inScope(ctx.user, { siteId: site })) continue;
       const fixed = own.get(d);
       const mark = (fixed?.mark as DayMark | undefined) ?? markFor(intervals, d, now);
       if (!mark) continue;
       out[d] = { mark, corrected: !!fixed, note: fixed ? `${fixed.source === 'cuadro' ? 'Cuadro Excel' : 'Corrección'}${fixed.note ? `: ${fixed.note}` : ''}` : null };
       t.required++;
+      sites.add(site);
       if (mark === 'C') t.c++; else if (mark === 'P') t.p++; else if (mark === 'S') t.s++; else if (mark === 'A') t.a++;
     }
     required += t.required; c += t.c; p += t.p;
     const lost = t.c + (includePm ? t.p : 0);
-    return { id: v.id, plate: v.plate, site: siteName(ctx, v.siteId), marks: out, ...t, availability: t.required ? (t.required - lost) / t.required : null };
+    return { id: v.id, plate: v.plate, site: [...sites].map((x) => siteName(ctx, x)).join(' → ') || siteName(ctx, v.siteId), marks: out, ...t, availability: t.required ? (t.required - lost) / t.required : null };
   }).filter((r) => r.required > 0);
   const ratio = (lost: number) => (required ? (required - lost) / required : null);
   return {

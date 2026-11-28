@@ -25,6 +25,11 @@ documentos que inmovilizan y prioridad por criticidad.
 - **Inspección diaria** desde el celular (checklist con fotos). Un defecto crítico saca el vehículo de servicio y avisa.
 - **Avisos de falla** con fotos, que se aprueban (crean OT), se agrupan o se rechazan.
 - **Órdenes de trabajo**: programar, iniciar, espera, terminar (tareas, codificación, costos), verificar y cerrar.
+- **Flota cambiante**: ingreso de vehículos (también desde una placa nueva del reporte de Ituran), edición de la ficha,
+  **traslado de sede** con fecha y motivo (historial de sedes), baja y **reingreso**. La disponibilidad y los reportes
+  por sede usan la sede en la que estaba el vehículo cada día.
+- **Lecturas erradas**: una lectura «a validar» se valida o se **descarta** con motivo (p. ej. error del reporte de Ituran).
+- **Configuración**: remitente de Ituran y destinatarios adicionales de las alarmas.
 - **Disponibilidad** (registro diario, ver abajo).
 - **Cumplimiento de inspección** del día.
 - **Kilometraje Ituran**: lectura automática del correo, carga manual del Excel e historial.
@@ -111,8 +116,8 @@ Si se quieren conservar los vehículos, OT, planes y lecturas del CMMS actual, s
 
 - Ingrese con el administrador, cambie la clave y cree los usuarios (menú **Usuarios**).
 - En **Kilometraje Ituran** pulse **Revisar el correo ahora**: debe leer el último reporte «Vehicles_Management».
-- Opcional: en *Configuración del proyecto → Propiedades del script* agregue `ITURAN_FROM` con el remitente del
-  reporte para que solo se lean esos correos.
+- En **Configuración** revise el remitente del reporte de Ituran (por defecto `reporter@worldfleet.com`) y los
+  **destinatarios adicionales** de las alarmas (buzones que no son usuarios del CMMS).
 
 ## Actualizar a una versión nueva
 

@@ -4,7 +4,7 @@ import { AppError } from './platform';
 import { audit, inScope, need, scopedVehicle, siteName, type Ctx } from './context';
 import { setVehicleStatus } from './common';
 import { recomputeVehicle } from './pm';
-import type { DocumentType, Driver, Inspection, PmSchedule, Reading, StatusLog, Vehicle, VehicleDocument, VehicleDriver, VehicleModel, VehicleType, WorkOrder, WorkRequest } from './schema';
+import type { SiteLog, DocumentType, Driver, Inspection, PmSchedule, Reading, StatusLog, Vehicle, VehicleDocument, VehicleDriver, VehicleModel, VehicleType, WorkOrder, WorkRequest } from './schema';
 
 const REJECTION: Record<string, string> = {
   decreasing: 'El kilometraje es menor que el último registrado',
@@ -77,6 +77,7 @@ export function vehicleDetail(ctx: Ctx, id: string) {
     orders: orders.slice(0, 40).map((o) => ({ id: o.id, number: o.number, type: o.type, status: o.status, priority: o.priority, description: o.description, date: o.actualEnd ?? o.closedAt ?? o.createdAt, odometerIn: o.odometerIn, totalCost: canCost ? o.totalCost : null })),
     totals: canCost ? { cost: orders.filter((o) => o.status === 'closed').reduce((a, o) => a + (o.totalCost || 0), 0), orders: orders.length } : null,
     openRequests: by<WorkRequest>('work_requests').filter((r) => r.status === 'new' || r.status === 'in_review').map((r) => ({ id: r.id, number: r.number, description: r.description, reportedAt: r.reportedAt, canOperate: r.canOperate })),
+    sites: ctx.db.all<SiteLog>('site_log').filter((l) => l.vehicleId === id).sort((a, b) => b.startedAt.localeCompare(a.startedAt)).map((l) => ({ ...l, site: siteName(ctx, l.siteId) })),
     inspections: by<Inspection>('inspections').sort((a, b) => b.performedAt.localeCompare(a.performedAt)).slice(0, 10).map((i) => ({ id: i.id, performedAt: i.performedAt, result: i.result, odometer: i.odometer, signatureName: i.signatureName, defects: i.results.filter((r) => r.answer === 'defect').length })),
   };
 }

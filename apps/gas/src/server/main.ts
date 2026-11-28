@@ -5,7 +5,8 @@ import { GasPlatform, gmailReportFinder, props, readExcelBook, readExcelGrid } f
 import { ensureAdmin, ensureTables, importMigration, seedCatalogs, type MigrationFile } from './setup';
 import { evaluateDocuments } from './vehicles';
 import { recomputeAll } from './pm';
-import { ituranTick } from './ituran';
+import { ITURAN_SENDER, ituranTick } from './ituran';
+import type { Db } from './db';
 import { purgeSessions } from './auth';
 import { systemUser } from './context';
 import type { Vehicle } from './schema';
@@ -16,13 +17,17 @@ import type { Vehicle } from './schema';
  */
 const excelBlob = (b64: string, name: string) => Utilities.newBlob(Utilities.base64Decode(b64), name.endsWith('x') ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/vnd.ms-excel', name);
 
+/** Remitente configurado (Configuración → Ituran); por defecto el de Ituran. */
+const ituranSender = (db: Db) => String(db.get<{ key: string; value: string }>('settings', 'ituran.from')?.value || ITURAN_SENDER).trim() || null;
+
 function deps(): ApiDeps {
   const id = props().getProperty('DB_ID');
   if (!id) throw new Error('El CMMS no está instalado: ejecute la función «instalar» desde el editor de Apps Script.');
+  const db = new SheetsDb(SpreadsheetApp.openById(id) as never);
   return {
-    db: new SheetsDb(SpreadsheetApp.openById(id) as never),
+    db,
     p: new GasPlatform(),
-    findReports: gmailReportFinder,
+    findReports: (since) => gmailReportFinder(since, ituranSender(db)),
     readGrid: (b64, name) => readExcelGrid(excelBlob(b64, name)),
     readBook: (b64, name) => readExcelBook(excelBlob(b64, name)),
     exportSheet: (title, rows) => {
@@ -125,7 +130,7 @@ const sys = () => { const d = deps(); return { db: d.db, p: d.p, user: systemUse
 
 /** Cada 15 min: lectura del reporte de Ituran (desde las 8:15; aviso a las 12:00 si no llegó). */
 export function cadaQuinceMinutos() {
-  withLock(() => ituranTick(sys(), gmailReportFinder));
+  withLock(() => { const ctx = sys(); ituranTick(ctx, (since) => gmailReportFinder(since, ituranSender(ctx.db))); });
 }
 
 /** Cada 6 h: recálculo del preventivo (alarmas por tiempo aunque no haya km nuevos). */

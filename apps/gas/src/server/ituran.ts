@@ -14,6 +14,9 @@ export interface MailReport { messageId: string; receivedAt: Date; filename: str
 /** Busca en el correo los reportes recibidos desde `since` (implementación de Google en gas-platform.ts). */
 export type ReportFinder = (since: Date) => MailReport[];
 
+/** Remitente del reporte diario de Ituran (se puede cambiar en Configuración). */
+export const ITURAN_SENDER = 'reporter@worldfleet.com';
+
 export const ITURAN = { start: '08:15', deadline: '12:00' } as const;
 
 const norm = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();

@@ -47,6 +47,7 @@ export const TABLES = {
   counters: { columns: ['key', 'value'], key: 'key' },
   notifications: { columns: ['id', 'userId', 'kind', 'title', 'body', 'link', 'sentAt', 'error', 'dedupeKey', 'createdAt'] },
   telematics_imports: { columns: ['id', 'source', 'messageId', 'receivedAt', 'filename', 'status', 'summary'], json: ['summary'] },
+  site_log: { columns: ['id', 'vehicleId', 'siteId', 'startedAt', 'endedAt', 'reason', 'userId'] },
   availability_marks: { columns: ['id', 'vehicleId', 'day', 'mark', 'source', 'note', 'userId', 'at'] },
   audit: { columns: ['id', 'at', 'userId', 'action', 'entity', 'entityId', 'detail'], json: ['detail'] },
 } satisfies Record<string, TableDef>;
@@ -105,3 +106,4 @@ export interface Inspection { id: string; vehicleId: string; userId: string; dri
 export interface Notification { id: string; userId: string; kind: string; title: string; body: string; link: string | null; sentAt: string | null; error: string | null; dedupeKey: string | null; createdAt: string }
 export interface TelematicsImport { id: string; source: string; messageId: string | null; receivedAt: string; filename: string | null; status: string; summary: Record<string, unknown> }
 export interface AvailabilityMark { id: string; vehicleId: string; day: string; mark: string; source: 'manual' | 'cuadro'; note: string | null; userId: string | null; at: string }
+export interface SiteLog { id: string; vehicleId: string; siteId: string; startedAt: string; endedAt: string | null; reason: string | null; userId: string | null }

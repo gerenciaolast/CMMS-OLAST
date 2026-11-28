@@ -43,6 +43,14 @@ export function notify(ctx: Ctx, n: { kind: string; title: string; body: string;
     if (!error) sent++;
     ctx.db.insert<Notification>('notifications', { id: ctx.p.uuid(), userId: u.id, kind: n.kind, title: n.title, body: n.body, link: n.link ?? null, sentAt: error ? null : now, error, dedupeKey: key, createdAt: now });
   }
+  // Destinatarios adicionales (correos que no son usuarios del CMMS, p. ej. el buzón de logística): Configuración.
+  const extra = String(ctx.db.get<{ key: string; value: string }>('settings', 'alerts.extraRecipients')?.value ?? '').split(/[,;\s]+/).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+  const key = n.dedupeKey ? `${n.dedupeKey}:extra` : null;
+  if (extra.length && !(key && existing.has(key))) {
+    const error = ctx.p.sendMail(extra, `[CMMS OLAST] ${n.title}`, `${n.body}\n\nMensaje automático del CMMS de flota de OLAST.`);
+    if (!error) sent++;
+    ctx.db.insert<Notification>('notifications', { id: ctx.p.uuid(), userId: '', kind: n.kind, title: n.title, body: n.body, link: n.link ?? null, sentAt: error ? null : now, error, dedupeKey: key, createdAt: now });
+  }
   return sent;
 }
 
