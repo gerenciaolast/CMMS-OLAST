@@ -1,4 +1,4 @@
-import { DEFAULT_ROLES, ROLE_CODES, type RoleCode } from '@cmms/shared';
+import { DEFAULT_ROLES, PERMISSIONS, ROLE_CODES, type RoleCode } from '@cmms/shared';
 import type { Db } from './db';
 import { AppError, pbkdf2, type Platform } from './platform';
 import { audit, need, ROLE_NAME, type AuthUser, type Ctx } from './context';
@@ -25,7 +25,8 @@ function checkPassword(p: Platform, u: User, password: string) {
 export function toAuthUser(u: User): AuthUser {
   const def = DEFAULT_ROLES[u.role as RoleCode];
   if (!def) throw new AppError('ROLE_UNKNOWN', `Rol desconocido: ${u.role}`, 500);
-  return { id: u.id, username: u.username, fullName: u.fullName, role: u.role as RoleCode, permissions: [...def.permissions], siteIds: def.global ? null : (u.siteIds ?? []) };
+  return { id: u.id, username: u.username, fullName: u.fullName, role: u.role as RoleCode, // El administrador del MVP puede hacer todo (editar vehículos, planes, OT, etc.).
+    permissions: u.role === 'admin' ? [...PERMISSIONS] : [...def.permissions], siteIds: def.global ? null : (u.siteIds ?? []) };
 }
 
 export function login(db: Db, p: Platform, username: string, password: string) {

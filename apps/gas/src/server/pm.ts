@@ -125,9 +125,9 @@ export function vehicleSchedules(ctx: Ctx, vehicleId: string) {
 }
 
 /** Tablero de previsión: todas las rutinas de los vehículos visibles, las más urgentes primero. */
-export function forecast(ctx: Ctx, statuses?: string[]) {
+export function forecast(ctx: Ctx, statuses?: string[], site?: string) {
   need(ctx, 'work_order.view');
-  const vehicles = new Map(ctx.db.all<Vehicle>('vehicles').filter((v) => v.status !== 'retired' && inScope(ctx.user, v)).map((v) => [v.id, v]));
+  const vehicles = new Map(ctx.db.all<Vehicle>('vehicles').filter((v) => v.status !== 'retired' && inScope(ctx.user, v) && (!site || v.siteId === site)).map((v) => [v.id, v]));
   const routines = new Map(ctx.db.all<Routine>('routines').map((r) => [r.id, r]));
   const orders = new Map(ctx.db.all<WorkOrder>('work_orders').map((o) => [o.id, o]));
   const rank: Record<string, number> = { overdue: 0, due: 1, upcoming: 2, ok: 3 };

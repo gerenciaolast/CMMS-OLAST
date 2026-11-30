@@ -30,6 +30,12 @@ documentos que inmovilizan y prioridad por criticidad.
   por sede usan la sede en la que estaba el vehículo cada día.
 - **Lecturas erradas**: una lectura «a validar» se valida o se **descarta** con motivo (p. ej. error del reporte de Ituran).
 - **Configuración**: remitente de Ituran y destinatarios adicionales de las alarmas.
+- **Selector de sede** en la barra superior: filtra Inicio, Flota, Preventivo, OT, Avisos, Cumplimiento y Disponibilidad
+  (se recuerda en cada equipo). Cada usuario solo ve las sedes que tiene asignadas.
+- **Planes de mantenimiento** editables: crear, copiar, editar y eliminar planes; agregar, ajustar y quitar rutinas
+  (intervalo en km y/o días, rutinas incluidas, tareas, horas); asignar un plan a varios vehículos a la vez.
+  Al cambiar una rutina se recalculan los vehículos del plan; las OT ya generadas no cambian.
+- **El administrador puede hacer todo**: editar la ficha (incluida la placa), planes, estados, OT y configuración.
 - **Disponibilidad** (registro diario, ver abajo).
 - **Cumplimiento de inspección** del día.
 - **Kilometraje Ituran**: lectura automática del correo, carga manual del Excel e historial.

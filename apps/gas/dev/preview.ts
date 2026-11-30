@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dispatch, type ApiDeps } from '../src/server/api';
-import { ensureAdmin, ensureTables, seedCatalogs } from '../src/server/setup';
+import { ensureAdmin, ensureTables, importMigration, seedCatalogs } from '../src/server/setup';
 import { hashPassword } from '../src/server/auth';
 import type { Plan, Routine, Site, User, Vehicle } from '../src/server/schema';
 import { TestPlatform, newDb } from '../test/helpers';
@@ -17,14 +17,17 @@ class LivePlatform extends TestPlatform { override now() { return new Date(); } 
 const p = new LivePlatform();
 const db = newDb();
 ensureTables(db);
+// Con CMMS_DATA=<ruta de cmms-migracion.json> se prueba con datos reales (archivo local, nunca en el repositorio).
+const DATA = process.env.CMMS_DATA;
+if (DATA) importMigration(db, p, JSON.parse(readFileSync(DATA, 'utf8')));
 seedCatalogs(db, p);
 ensureAdmin(db, p);
-const admin = db.all<User>('users').find((u) => u.username === 'admin')!;
-db.update<User>('users', admin.id, { ...hashPassword(p, '1234'), mustChangePassword: false });
+for (const u of db.all<User>('users')) if (u.username === 'admin' || DATA) db.update<User>('users', u.id, { ...hashPassword(p, '1234'), mustChangePassword: false });
 const deps: ApiDeps = { db, p, readGrid: () => [['Placas', 'Kilometraje'], ['', 'Actual'], ['DEM001', 61_000]], findReports: () => [] };
 const call = (token: string | null, m: string, a: Record<string, unknown> = {}) => { const r = dispatch(deps, token, m, a); if (!r.ok) throw new Error(r.error.message); return r.data as never; };
 
 // Datos de demostración
+function demo() {
 const token = (call(null, 'login', { username: 'admin', password: '1234' }) as { token: string }).token;
 const bog = db.all<Site>('sites').find((s) => s.code === 'BOG') ?? db.all<Site>('sites')[0]!;
 for (const [username, role, pw] of [['jefe', 'maintenance_manager', '1111'], ['conductor', 'driver', '2222'], ['taller', 'workshop_supervisor', '3333']] as const)
@@ -60,6 +63,9 @@ call(jefe, 'pm.baseline', { scheduleId: s1.id, lastDoneAt: new Date(Date.now() -
 db.insert('drivers', { id: 'd1', fullName: 'DEMO CONDUCTOR', documentId: null, phone: '3000000000', licenseCategory: 'C2', licenseExpiry: null, siteId: bog.id, userId: db.all<User>('users').find((u) => u.username === 'conductor')!.id, active: true });
 db.insert('vehicle_drivers', { id: 'vd1', vehicleId: 'v1', driverId: 'd1', isPrimary: true });
 
+}
+if (!DATA) demo();
+
 const here = (f: string) => fileURLToPath(new URL(f, `file://${process.cwd()}/dev/`)); // se ejecuta desde apps/gas
 const shim = `<script>
 window.google = { script: {
@@ -90,4 +96,4 @@ createServer((req, res) => {
   const html = readFileSync(here('../dist/Index.html'), 'utf8').replace('<head>', `<head><meta name="viewport" content="width=device-width, initial-scale=1">${shim}`);
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.end(html);
-}).listen(Number(process.env.PORT ?? 8787), () => console.log(`Vista previa: http://localhost:${process.env.PORT ?? 8787}  (admin/1234 · jefe/1111 · conductor/2222 · taller/3333)`));
+}).listen(Number(process.env.PORT ?? 8787), () => console.log(`Vista previa: http://localhost:${process.env.PORT ?? 8787}  ${DATA ? '(datos del archivo; todos los usuarios con clave 1234)' : '(admin/1234 · jefe/1111 · conductor/2222 · taller/3333)'}`));

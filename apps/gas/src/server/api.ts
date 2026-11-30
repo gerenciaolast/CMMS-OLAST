@@ -9,6 +9,7 @@ import * as I from './inspections';
 import { importIturanGrid, ituranStatus, type ReportFinder, checkMail } from './ituran';
 import * as AV from './availability';
 import * as F from './fleet';
+import * as PL from './plans';
 import { ITURAN_SENDER } from './ituran';
 import type { DocumentType, Driver, Notification, Site, VehicleModel, VehicleType } from './schema';
 
@@ -35,7 +36,7 @@ export function cellDay(p: Platform, v: unknown): string | null {
 }
 
 export const READ_ONLY = new Set([
-  'me', 'catalogs', 'settings.get', 'vehicles.list', 'vehicles.get', 'pm.forecast', 'pm.plans', 'pm.vehicle', 'requests.list', 'orders.list', 'orders.get',
+  'me', 'catalogs', 'settings.get', 'plans.list', 'vehicles.list', 'vehicles.get', 'pm.forecast', 'pm.plans', 'pm.vehicle', 'requests.list', 'orders.list', 'orders.get',
   'availability.month', 'availability.year', 'inspections.mine', 'inspections.start', 'inspections.get', 'inspections.daily', 'ituran.status', 'notifications.list', 'users.list', 'home',
 ]);
 
@@ -57,7 +58,7 @@ export function handlers(deps: ApiDeps): Record<string, Handler> {
       priorities: ctx.db.all('priorities'),
       drivers: ctx.user.permissions.includes('vehicle.edit') ? ctx.db.all<Driver>('drivers').filter((d) => d.active) : [],
     }),
-    home: (ctx) => home(ctx),
+    home: (ctx, a) => home(ctx, s(a, 'site')),
 
     'vehicles.list': (ctx, a) => V.listVehicles(ctx, { site: s(a, 'site'), status: s(a, 'status'), q: s(a, 'q') }),
     'vehicles.get': (ctx, a) => ({ ...V.vehicleDetail(ctx, String(a.id)), pm: PM.vehicleSchedules(ctx, String(a.id)) }),
@@ -92,17 +93,24 @@ export function handlers(deps: ApiDeps): Record<string, Handler> {
       return { extraRecipients: emails.join(', '), ituranFrom: from || ITURAN_SENDER };
     },
 
-    'pm.forecast': (ctx, a) => PM.forecast(ctx, (a.statuses as string[]) ?? undefined),
+    'pm.forecast': (ctx, a) => PM.forecast(ctx, (a.statuses as string[]) ?? undefined, s(a, 'site')),
     'pm.plans': (ctx) => PM.plans(ctx),
     'pm.vehicle': (ctx, a) => PM.vehicleSchedules(ctx, String(a.id)),
     'pm.assignPlan': (ctx, a) => PM.assignPlan(ctx, String(a.id), s(a, 'planId') ?? null),
     'pm.baseline': (ctx, a) => PM.setBaseline(ctx, String(a.scheduleId), { lastDoneAt: String(a.lastDoneAt ?? ''), lastDoneMeter: Number(a.lastDoneMeter) }),
+    'plans.list': (ctx) => PL.listPlans(ctx),
+    'plans.save': (ctx, a) => PL.savePlan(ctx, s(a, 'id') ?? null, a as never),
+    'plans.copy': (ctx, a) => PL.copyPlan(ctx, String(a.id), a as never),
+    'plans.delete': (ctx, a) => PL.deletePlan(ctx, String(a.id)),
+    'plans.assign': (ctx, a) => PL.assignPlanBulk(ctx, s(a, 'planId') ?? null, (a.vehicleIds as string[]) ?? []),
+    'routines.save': (ctx, a) => PL.saveRoutine(ctx, s(a, 'id') ?? null, a as never),
+    'routines.delete': (ctx, a) => PL.deleteRoutine(ctx, String(a.id)),
     'pm.recompute': (ctx) => { need(ctx, 'pm_plan.manage'); return PM.recomputeAll(ctx); },
 
-    'requests.list': (ctx, a) => M.listRequests(ctx, { status: s(a, 'status') }),
+    'requests.list': (ctx, a) => M.listRequests(ctx, { status: s(a, 'status'), site: s(a, 'site') }),
     'requests.create': (ctx, a) => M.createRequest(ctx, a as never),
     'requests.review': (ctx, a) => M.reviewRequest(ctx, String(a.id), a as never),
-    'orders.list': (ctx, a) => M.listOrders(ctx, { status: (s(a, 'status') as never) ?? 'open', vehicleId: s(a, 'vehicleId') }),
+    'orders.list': (ctx, a) => M.listOrders(ctx, { status: (s(a, 'status') as never) ?? 'open', vehicleId: s(a, 'vehicleId'), site: s(a, 'site') }),
     'orders.get': (ctx, a) => M.orderDetail(ctx, String(a.id)),
     'orders.create': (ctx, a) => M.createWorkOrder(ctx, a as never),
     'orders.action': (ctx, a) => M.orderAction(ctx, String(a.id), a as never),
@@ -111,7 +119,7 @@ export function handlers(deps: ApiDeps): Record<string, Handler> {
     'inspections.start': (ctx, a) => I.startInspection(ctx, String(a.vehicleId)),
     'inspections.submit': (ctx, a) => I.submitInspection(ctx, a as never),
     'inspections.get': (ctx, a) => I.inspectionDetail(ctx, String(a.id)),
-    'inspections.daily': (ctx, a) => I.dailyCompliance(ctx, s(a, 'day')),
+    'inspections.daily': (ctx, a) => I.dailyCompliance(ctx, s(a, 'day'), s(a, 'site')),
 
     'ituran.status': (ctx) => ituranStatus(ctx),
     'ituran.upload': (ctx, a) => {
@@ -158,19 +166,19 @@ export function handlers(deps: ApiDeps): Record<string, Handler> {
 }
 
 /** Resumen del inicio: alertas que requieren atención según el rol. */
-function home(ctx: Ctx) {
+function home(ctx: Ctx, site?: string) {
   const can = (p: string) => ctx.user.permissions.includes(p as never);
   const out: Record<string, unknown> = {};
   if (can('work_order.view')) {
-    const f = PM.forecast(ctx);
+    const f = PM.forecast(ctx, undefined, site);
     out.pm = { overdue: f.filter((x) => x.status === 'overdue').length, due: f.filter((x) => x.status === 'due').length };
-    out.pendingRequests = M.listRequests(ctx, { status: 'pending' }).length;
-    const d = I.dailyCompliance(ctx);
+    out.pendingRequests = M.listRequests(ctx, { status: 'pending', site }).length;
+    const d = I.dailyCompliance(ctx, undefined, site);
     out.daily = { expected: d.expected, done: d.done };
   }
   if (can('kpi.view')) {
     const month = ctx.p.localDay(ctx.p.now()).slice(0, 7);
-    const r = AV.monthReport(ctx, month);
+    const r = AV.monthReport(ctx, month, { site });
     out.availability = { month, value: r.fleet.availability, includePreventive: r.policy.includePreventive };
   }
   if (can('vehicle.change_status')) {

@@ -147,11 +147,11 @@ export function inspectionDetail(ctx: Ctx, id: string) {
 }
 
 /** Cumplimiento del día (KPI 11): vehículos operativos con y sin inspección. */
-export function dailyCompliance(ctx: Ctx, day?: string) {
+export function dailyCompliance(ctx: Ctx, day?: string, site?: string) {
   need(ctx, 'work_order.view');
   const d = day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : ctx.p.localDay(ctx.p.now());
   const inspections = ctx.db.all<Inspection>('inspections').filter((i) => ctx.p.localDay(new Date(i.performedAt)) === d);
-  const vehicles = ctx.db.all<Vehicle>('vehicles').filter((v) => v.status !== 'retired' && inScope(ctx.user, v)).sort((a, b) => a.plate.localeCompare(b.plate));
+  const vehicles = ctx.db.all<Vehicle>('vehicles').filter((v) => v.status !== 'retired' && inScope(ctx.user, v) && (!site || v.siteId === site)).sort((a, b) => a.plate.localeCompare(b.plate));
   const rows = vehicles.map((v) => ({
     id: v.id, plate: v.plate, site: siteName(ctx, v.siteId), status: v.status,
     inspections: inspections.filter((i) => i.vehicleId === v.id).map((i) => ({ id: i.id, result: i.result, resultLabel: RESULT_LABEL[i.result], performedAt: i.performedAt, signatureName: i.signatureName, defects: i.results.filter((r) => r.answer === 'defect').length })),

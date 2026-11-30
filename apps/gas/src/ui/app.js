@@ -36,7 +36,12 @@
     get: function () { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } },
     set: function (t) { try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch (e) { /* sin almacenamiento */ } },
   };
-  var S = { token: store.get(), me: null, cat: null, route: ['inicio'] };
+  var S = { token: store.get(), me: null, cat: null, route: ['inicio'], site: '' };
+  var SITE_KEY = 'cmms_olast_site';
+  try { S.site = localStorage.getItem(SITE_KEY) || ''; } catch (e) { /* sin almacenamiento */ }
+  /** Sedes que puede ver el usuario (todas si su rol es global). */
+  function siteLabel() { var x = (S.cat && S.cat.sites || []).filter(function (y) { return y.id === S.site; })[0]; return x ? x.name : ''; }
+  function mySites() { return !S.me || !S.cat ? [] : S.me.sites && S.me.sites.length && S.me.role !== 'admin' && GLOBAL_ROLES.indexOf(S.me.role) < 0 ? S.cat.sites.filter(function (x) { return S.me.sites.some(function (y) { return y.id === x.id; }); }) : S.cat.sites; }
   var app = document.getElementById('app');
 
   function esc(v) { return v == null ? '' : String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -189,6 +194,7 @@
     { r: 'avisos', label: 'Avisos de falla', icon: '⚠', perm: 'work_request.create' },
     { r: 'flota', label: 'Flota', icon: '🚚', perm: 'vehicle.view' },
     { r: 'preventivo', label: 'Preventivo', icon: '⟳', perm: 'work_order.view' },
+    { r: 'planes', label: 'Planes de mantenimiento', icon: '☰', perm: 'pm_plan.manage' },
     { r: 'ots', label: 'Órdenes de trabajo', icon: '🔧', perm: 'work_order.view' },
     { r: 'disponibilidad', label: 'Disponibilidad', icon: '▦', perm: 'kpi.view' },
     { r: 'cumplimiento', label: 'Cumplimiento inspección', icon: '☑', perm: 'work_order.view' },
@@ -212,6 +218,7 @@
     var items = MENU.filter(function (m) { return !m.perm || can(m.perm); });
     app.innerHTML = '<header class="topbar"><button class="menu-btn" id="menuBtn" aria-label="Menú">☰</button><img src="' + LOGO + '" alt="OLAST">'
       + '<div class="who"><b>' + esc(S.me.fullName) + '</b> · ' + esc(S.me.roleName) + '</div>'
+      + (mySites().length > 1 ? '<select id="gsite" class="site-pick" title="Sede">' + listOpts(mySites(), 'id', 'name', S.site, 'Todas las sedes') + '</select>' : '')
       + '<button class="btn secondary" id="pwBtn" title="Cambiar clave">🔑</button><button class="btn secondary" id="outBtn">Salir</button></header>'
       + '<div class="layout"><nav class="side" id="side"><div class="caption">CMMS de flota</div>'
       + items.map(function (m) { return '<a href="#" data-go="' + m.r + '" class="' + (S.route[0] === m.r || (m.r === 'flota' && S.route[0] === 'vehiculo') || (m.r === 'ots' && S.route[0] === 'ot') ? 'active' : '') + '"><span aria-hidden="true">' + m.icon + '</span>' + m.label + '</a>'; }).join('')
@@ -219,6 +226,7 @@
     $('#menuBtn').onclick = function () { $('#side').classList.toggle('open'); };
     $('#outBtn').onclick = function () { call('logout').catch(function () {}); S.token = null; store.set(null); S.me = null; renderLogin(); };
     $('#pwBtn').onclick = function () { changePassword(false); };
+    if ($('#gsite')) $('#gsite').onchange = function () { S.site = this.value; try { localStorage.setItem(SITE_KEY, S.site); } catch (e) { /* sin almacenamiento */ } render(); };
     return $('#main');
   }
 
@@ -277,7 +285,7 @@
   var VIEWS = {};
 
   VIEWS.inicio = function (main) {
-    return call('home').then(function (h) {
+    return call('home', { site: S.site }).then(function (h) {
       var cards = [];
       if (can('inspection.perform')) cards.push('<div class="card"><h2>Inspección pre-operacional</h2><p class="muted">Antes de salir, revise el vehículo.</p><button class="btn big block" data-go2="inspeccion" style="margin-top:12px">Iniciar inspección</button></div>');
       if (can('work_request.create')) cards.push('<div class="card"><h2>¿Encontró una falla?</h2><p class="muted">Repórtela con fotos; el taller la revisa.</p><button class="btn big block secondary" id="newReq" style="margin-top:12px">Reportar falla</button></div>');
@@ -305,7 +313,7 @@
     v = v || {}; preset = preset || {};
     var m = v.model || {}, attrs = v.attributes || {}, isNew = !v.id;
     var f = function (id, label, value, extra) { return '<label class="field"><span>' + label + '</span><input id="' + id + '" value="' + esc(value == null ? '' : value) + '"' + (extra || '') + '></label>'; };
-    var body = (isNew ? '<div class="grid c2">' + f('fp', 'Placa', preset.plate || '', ' autocapitalize="characters"') + '<label class="field"><span>Sede</span><select id="fs">' + listOpts(S.cat.sites, 'id', 'name', preset.siteId || '', 'Seleccione') + '</select></label></div>' : '')
+    var body = (isNew ? '<div class="grid c2">' + f('fp', 'Placa', preset.plate || '', ' autocapitalize="characters"') + '<label class="field"><span>Sede</span><select id="fs">' + listOpts(mySites(), 'id', 'name', preset.siteId || S.site || '', 'Seleccione') + '</select></label></div>' : f('fp', 'Placa', v.plate, ' autocapitalize="characters"') + '<p class="small muted">La sede se cambia con «Trasladar de sede» (queda en el historial).</p>')
       + '<div class="grid c2">' + f('fmk', 'Marca', m.make || preset.make || '') + f('fmd', 'Línea', m.model || preset.model || '') + '</div>'
       + '<div class="grid c2"><label class="field"><span>Tipo</span><select id="ft">' + listOpts(S.cat.vehicleTypes, 'code', 'name', m.typeCode || preset.typeCode || 'CAR', 'Seleccione') + '</select></label>' + f('fy', 'Modelo (año)', v.year || preset.year || '', ' inputmode="numeric"') + '</div>'
       + '<div class="grid c2"><label class="field"><span>Propiedad</span><select id="fo">' + opts(OWNERSHIP, v.ownership || 'own') + '</select></label>' + f('fh', 'Titular / propietario', v.titleHolder || preset.titleHolder || '') + '</div>'
@@ -324,18 +332,18 @@
       if (isNew) return call('vehicles.create', Object.assign(data, { plate: val('#fp', mm), siteId: val('#fs', mm), currentOdometer: num('#fkm', mm), startedAt: val('#fd', mm) })).then(function (r) {
         toast('Vehículo ' + r.plate + ' ingresado. Asígnele plan preventivo y criticidad.'); go('vehiculo/' + r.id);
       });
-      return call('vehicles.update', Object.assign(data, { id: v.id })).then(function () { toast('Ficha actualizada'); render(); });
+      return call('vehicles.update', Object.assign(data, { id: v.id, plate: val('#fp', mm) })).then(function () { toast('Ficha actualizada'); render(); });
     });
   }
 
   // ── Flota ──
   VIEWS.flota = function (main) {
     main.innerHTML = '<div class="stack"><div class="row between"><div><h1>Flota</h1><p class="muted" id="count"></p></div>' + (can('vehicle.edit') ? '<button class="btn" id="nv">Ingresar vehículo</button>' : '') + '</div>'
-      + '<div class="row"><input id="q" placeholder="Buscar placa" style="max-width:200px"><select id="site" style="max-width:220px">' + listOpts(S.cat.sites, 'id', 'name', '', 'Todas las sedes') + '</select>'
+      + '<div class="row"><input id="q" placeholder="Buscar placa" style="max-width:200px">'
       + '<select id="st" style="max-width:260px">' + opts(STATUS, '', 'Estados activos') + '</select></div><div id="list"></div></div>';
     var load = function () {
-      return call('vehicles.list', { q: val('#q'), site: val('#site'), status: val('#st') }).then(function (rows) {
-        $('#count').textContent = rows.length + ' vehículo(s)';
+      return call('vehicles.list', { q: val('#q'), site: S.site, status: val('#st') }).then(function (rows) {
+        $('#count').textContent = rows.length + ' vehículo(s)' + (S.site ? ' en ' + siteLabel() : '');
         $('#list').innerHTML = rows.length ? '<div class="table-wrap"><table><thead><tr><th>Placa</th><th>Modelo</th><th>Sede</th><th>Estado</th><th>Crit.</th><th>Kilometraje</th><th>Preventivo</th><th>Alertas</th></tr></thead><tbody>'
           + rows.map(function (v) {
             return '<tr><td>' + link('vehiculo/' + v.id, '<b>' + esc(v.plate) + '</b>') + '</td><td>' + esc(v.model) + '<div class="small muted">' + esc(v.type) + '</div></td><td>' + esc(v.site) + '</td><td>' + statusBadge(v.status) + '</td>'
@@ -348,7 +356,7 @@
     };
     if ($('#nv')) $('#nv').onclick = function () { vehicleForm(null); };
     var t; $('#q').oninput = function () { clearTimeout(t); t = setTimeout(function () { load().catch(fail); }, 300); };
-    $('#site').onchange = $('#st').onchange = function () { load().catch(fail); };
+    $('#st').onchange = function () { load().catch(fail); };
     return load();
   };
 
@@ -519,7 +527,7 @@
       + (can('pm_plan.manage') ? '<button class="btn secondary" id="recalc">Recalcular ahora</button>' : '') + '</div>'
       + '<div class="tabs" id="tabs"><button data-s="overdue,due" class="on">Vencidos y por ejecutar</button><button data-s="upcoming">Próximos</button><button data-s="">Todos</button></div><div id="list"></div></div>';
     var load = function (st) {
-      return call('pm.forecast', { statuses: st ? st.split(',') : [] }).then(function (rows) {
+      return call('pm.forecast', { statuses: st ? st.split(',') : [], site: S.site }).then(function (rows) {
         $('#list').innerHTML = rows.length ? '<div class="table-wrap"><table><thead><tr><th>Placa</th><th>Rutina</th><th>Estado</th><th>Km actual</th><th>Próxima</th><th>Faltan</th><th>OT</th></tr></thead><tbody>'
           + rows.map(function (r) {
             return '<tr><td>' + link('vehiculo/' + r.vehicleId, '<b>' + esc(r.plate) + '</b>') + '</td><td>' + esc(r.routine) + (r.baselineEstimated ? '<div class="small muted">línea base estimada</div>' : '') + '</td><td>' + badge(r.statusLabel + ' · ' + pct(r.pctConsumed), PM_TONE[r.status]) + '</td>'
@@ -557,7 +565,7 @@
       + '<div class="tabs" id="tabs"><button data-s="pending" class="on">Por revisar</button><button data-s="approved">Aprobados</button><button data-s="rejected">Rechazados</button><button data-s="">Todos</button></div><div id="list"></div></div>';
     $('#nr').onclick = function () { newRequest(null); };
     var load = function (st) {
-      return call('requests.list', { status: st }).then(function (rows) {
+      return call('requests.list', { status: st, site: S.site }).then(function (rows) {
         $('#list').innerHTML = rows.length ? rows.map(function (r) {
           return '<div class="card" style="margin-bottom:12px"><div class="row between"><div><b>' + esc(r.number) + '</b> · ' + link('vehiculo/' + r.vehicleId, esc(r.plate)) + ' <span class="small muted">' + esc(r.site) + ' · ' + dt(r.reportedAt) + '</span></div>'
             + '<div class="row">' + badge(REQ_STATUS[r.status], r.status === 'rejected' ? '' : r.status === 'approved' || r.status === 'merged' ? 'b-ok' : 'b-warn') + badge(CAN_OPERATE[r.canOperate], r.canOperate === 'no' ? 'b-danger' : r.canOperate === 'restricted' ? 'b-warn' : '') + (r.priority ? badge(PRIORITY[r.priority] || r.priority, PRIORITY_TONE[r.priority]) : '') + '</div></div>'
@@ -611,7 +619,7 @@
       + '<div class="tabs" id="tabs"><button data-s="open" class="on">Abiertas</button><button data-s="closed">Cerradas</button><button data-s="all">Todas</button></div><div id="list"></div></div>';
     if ($('#nw')) $('#nw').onclick = function () { newOrder(null); };
     var load = function (st) {
-      return call('orders.list', { status: st }).then(function (rows) {
+      return call('orders.list', { status: st, site: S.site }).then(function (rows) {
         var cost = rows.length && rows[0].totalCost !== null;
         $('#list').innerHTML = rows.length ? '<div class="table-wrap"><table><thead><tr><th>OT</th><th>Placa</th><th>Tipo</th><th>Prioridad</th><th>Estado</th><th>Descripción</th><th>' + (st === 'closed' ? 'Cerrada' : 'Creada') + '</th>' + (cost ? '<th>Costo</th>' : '') + '</tr></thead><tbody>'
           + rows.map(function (o) {
@@ -762,7 +770,7 @@
 
   VIEWS.cumplimiento = function (main, d0) {
     var d = d0 || today();
-    return call('inspections.daily', { day: d }).then(function (r) {
+    return call('inspections.daily', { day: d, site: S.site }).then(function (r) {
       main.innerHTML = '<div class="stack"><div class="row between"><div><h1>Cumplimiento de inspección</h1><p class="muted">Vehículos operativos que hicieron la inspección pre-operacional.</p></div><input type="date" id="dd" value="' + esc(r.day) + '" style="width:auto"></div>'
         + '<div class="grid c4"><div class="card"><p class="small muted">Cumplimiento</p><p class="stat num">' + pct(r.compliance) + '</p></div><div class="card"><p class="small muted">Inspeccionados</p><p class="stat num">' + r.done + ' / ' + r.expected + '</p></div></div>'
         + '<div class="table-wrap"><table><thead><tr><th>Placa</th><th>Sede</th><th>Estado</th><th>Inspección</th></tr></thead><tbody>'
@@ -774,12 +782,88 @@
     });
   };
 
+  // ── Planes de mantenimiento ──
+  VIEWS.planes = function (main, openId) {
+    return Promise.all([call('plans.list'), call('vehicles.list', {})]).then(function (res) {
+      var plans = res[0], fleet = res[1];
+      var interval = function (r) { return [r.intervalDistance ? 'cada ' + km(r.intervalDistance) : '', r.intervalDays ? r.intervalDays + ' días' : ''].filter(Boolean).join(' o '); };
+      main.innerHTML = '<div class="stack"><div class="row between"><div><h1>Planes de mantenimiento</h1><p class="muted">Cada plan tiene rutinas (A, B, C…) con su intervalo en km y/o días, lo que ocurra primero. Al cambiar una rutina se recalculan los vehículos del plan; las OT ya generadas no cambian.</p></div><button class="btn" id="np">Nuevo plan</button></div>'
+        + plans.map(function (p) {
+          return '<details class="card" data-plan="' + esc(p.id) + '"' + (p.id === openId ? ' open' : '') + '><summary class="row between" style="cursor:pointer;list-style:none"><div><b>' + esc(p.code) + '</b> · ' + esc(p.name) + '<div class="small muted">' + p.routines.length + ' rutina(s) · ' + p.vehicles.length + ' vehículo(s)</div></div><span class="small muted">Ver / editar ▾</span></summary>'
+            + '<div class="stack" style="margin-top:12px">' + (p.description ? '<p class="muted">' + esc(p.description) + '</p>' : '')
+            + '<div class="row"><button class="btn secondary" data-ep="' + esc(p.id) + '">Editar plan</button><button class="btn secondary" data-cp="' + esc(p.id) + '">Copiar</button><button class="btn secondary" data-av="' + esc(p.id) + '">Asignar a vehículos</button><button class="btn secondary" data-nr="' + esc(p.id) + '">Agregar rutina</button><button class="btn secondary" data-dp="' + esc(p.id) + '" style="color:var(--danger)">Eliminar</button></div>'
+            + '<div class="table-wrap"><table><thead><tr><th>Rutina</th><th>Intervalo</th><th>Incluye</th><th>Tareas</th><th>Horas</th><th></th></tr></thead><tbody>'
+            + p.routines.map(function (r) {
+              return '<tr><td><b>' + esc(r.code) + '</b> ' + esc(r.name) + '</td><td>' + esc(interval(r)) + '</td><td>' + esc((r.includes || []).join(', ') || '—') + '</td>'
+                + '<td class="small">' + (r.tasks || []).slice(0, 4).map(esc).join('<br>') + ((r.tasks || []).length > 4 ? '<br><span class="muted">+' + (r.tasks.length - 4) + ' más</span>' : '') + '</td><td class="num">' + esc(r.estimatedHours == null ? '—' : r.estimatedHours) + '</td>'
+                + '<td><div class="row"><button class="btn secondary" data-er="' + esc(r.id) + '" data-p="' + esc(p.id) + '">Editar</button><button class="btn secondary" data-dr="' + esc(r.id) + '" data-c="' + esc(r.code) + '">Quitar</button></div></td></tr>';
+            }).join('') + '</tbody></table></div>'
+            + '<p class="small"><b>Vehículos:</b> ' + (p.vehicles.length ? p.vehicles.map(function (v) { return link('vehiculo/' + v.id, esc(v.plate)); }).join(', ') : '<span class="muted">ninguno</span>') + '</p></div></details>';
+        }).join('') + '</div>';
+      var reload = function (pid) { return VIEWS.planes(main, pid).catch(fail); };
+      var planById = function (id) { return plans.filter(function (p) { return p.id === id; })[0]; };
+      var planForm = function (p) {
+        modal(p ? 'Editar plan ' + p.code : 'Nuevo plan', '<div class="grid c2"><label class="field"><span>Código</span><input id="pc" value="' + esc(p ? p.code : '') + '" placeholder="Ej.: CAM-8K"></label><label class="field"><span>Nombre</span><input id="pn" value="' + esc(p ? p.name : '') + '"></label></div>'
+          + '<label class="field"><span>Descripción / fuente (manual del fabricante, historial…)</span><textarea id="pd" rows="2">' + esc(p && p.description || '') + '</textarea></label>', 'Guardar', function (m) {
+          return call('plans.save', { id: p ? p.id : null, code: val('#pc', m), name: val('#pn', m), description: val('#pd', m) }).then(function (r) { toast('Plan guardado' + (p ? '' : '. Agréguele las rutinas.')); reload(r.id); });
+        });
+      };
+      var routineForm = function (p, r) {
+        var others = p.routines.filter(function (x) { return !r || x.id !== r.id; });
+        modal(r ? 'Editar rutina ' + r.code + ' · ' + p.code : 'Nueva rutina · ' + p.code,
+          '<div class="grid c2"><label class="field"><span>Código</span><input id="rc" value="' + esc(r ? r.code : '') + '" placeholder="A, B, C…"></label><label class="field"><span>Orden</span><input id="rs" inputmode="numeric" value="' + esc(r ? r.sequence : p.routines.length + 1) + '"></label></div>'
+          + '<label class="field"><span>Nombre</span><input id="rn" value="' + esc(r ? r.name : '') + '" placeholder="Ej.: Servicio A · cambio de aceite"></label>'
+          + '<div class="grid c2"><label class="field"><span>Cada (km)</span><input id="rk" inputmode="numeric" value="' + esc(r && r.intervalDistance || '') + '"></label><label class="field"><span>o cada (días)</span><input id="rd" inputmode="numeric" value="' + esc(r && r.intervalDays || '') + '"></label></div>'
+          + (others.length ? '<div><p class="small" style="font-weight:500;margin-bottom:6px">Incluye las rutinas (al hacer esta, se reinician también)</p><div class="row">' + others.map(function (x) { return '<label class="row" style="gap:6px;margin-right:12px"><input type="checkbox" value="' + esc(x.code) + '" style="width:20px;height:20px"' + (r && (r.includes || []).indexOf(x.code) >= 0 ? ' checked' : '') + '>' + esc(x.code) + '</label>'; }).join('') + '</div></div>' : '')
+          + '<label class="field"><span>Tareas (una por línea)</span><textarea id="rt" rows="8">' + esc(r ? (r.tasks || []).join('\n') : '') + '</textarea></label>'
+          + '<label class="field"><span>Horas estimadas</span><input id="rh" inputmode="decimal" value="' + esc(r && r.estimatedHours != null ? r.estimatedHours : '') + '"></label>', 'Guardar', function (m) {
+          return call('routines.save', { id: r ? r.id : null, planId: p.id, code: val('#rc', m), sequence: num('#rs', m), name: val('#rn', m), intervalDistance: num('#rk', m), intervalDays: num('#rd', m),
+            includes: $$('input[type=checkbox]:checked', m).map(function (x) { return x.value; }), tasks: $('#rt', m).value, estimatedHours: val('#rh', m).replace(',', '.') })
+            .then(function (x) { toast('Rutina guardada · ' + x.vehicles + ' vehículo(s) recalculados' + (x.generated.length ? ' · OT nuevas: ' + x.generated.join(', ') : '')); reload(p.id); });
+        });
+      };
+      $('#np').onclick = function () { planForm(null); };
+      $$('[data-ep]', main).forEach(function (b) { b.onclick = function () { planForm(planById(b.dataset.ep)); }; });
+      $$('[data-nr]', main).forEach(function (b) { b.onclick = function () { routineForm(planById(b.dataset.nr), null); }; });
+      $$('[data-er]', main).forEach(function (b) { b.onclick = function () { var p = planById(b.dataset.p); routineForm(p, p.routines.filter(function (x) { return x.id === b.dataset.er; })[0]); }; });
+      $$('[data-dr]', main).forEach(function (b) {
+        b.onclick = function () {
+          var pid = b.closest('[data-plan]').dataset.plan;
+          if (confirm('¿Quitar la rutina ' + b.dataset.c + ' del plan? Los vehículos dejan de llevar su control (las OT ya generadas se conservan).')) call('routines.delete', { id: b.dataset.dr }).then(function () { toast('Rutina quitada'); reload(pid); }, fail);
+        };
+      });
+      $$('[data-cp]', main).forEach(function (b) {
+        b.onclick = function () {
+          var p = planById(b.dataset.cp);
+          modal('Copiar ' + p.code, '<p class="muted">Crea un plan nuevo con las mismas rutinas y tareas, para ajustarlo.</p><div class="grid c2"><label class="field"><span>Código nuevo</span><input id="cc"></label><label class="field"><span>Nombre</span><input id="cn" value="' + esc(p.name + ' (copia)') + '"></label></div>', 'Copiar', function (m) {
+            return call('plans.copy', { id: p.id, code: val('#cc', m), name: val('#cn', m) }).then(function (r) { toast('Plan copiado'); reload(r.id); });
+          });
+        };
+      });
+      $$('[data-dp]', main).forEach(function (b) {
+        b.onclick = function () { var p = planById(b.dataset.dp); if (confirm('¿Eliminar el plan ' + p.code + '?')) call('plans.delete', { id: p.id }).then(function () { toast('Plan eliminado'); reload(); }, fail); };
+      });
+      $$('[data-av]', main).forEach(function (b) {
+        b.onclick = function () {
+          var p = planById(b.dataset.av);
+          var names = {}; plans.forEach(function (x) { names[x.id] = x.code; });
+          modal('Asignar ' + p.code + ' a vehículos', '<p class="small muted">Marque los vehículos que deben llevar este plan. La línea base de cada rutina es el último preventivo cerrado; si no hay, el kilometraje actual (luego se puede corregir en la hoja de vida).</p>'
+            + fleet.map(function (v) { var cur = (plans.filter(function (x) { return x.vehicles.some(function (y) { return y.id === v.id; }); })[0] || {}).code; return '<label class="row" style="gap:10px;padding:4px 0"><input type="checkbox" value="' + esc(v.id) + '" style="width:20px;height:20px"' + (cur === p.code ? ' checked disabled' : '') + '><b style="min-width:80px">' + esc(v.plate) + '</b><span class="small muted">' + esc(v.model) + ' · ' + esc(v.site) + (cur ? ' · plan actual ' + esc(cur) : ' · sin plan') + '</span></label>'; }).join(''), 'Asignar', function (m) {
+            var ids = $$('input[type=checkbox]:checked:not(:disabled)', m).map(function (x) { return x.value; });
+            if (!ids.length) throw { message: 'Marque al menos un vehículo' };
+            return call('plans.assign', { planId: p.id, vehicleIds: ids }).then(function (r) { toast(r.changed + ' vehículo(s) con el plan ' + p.code + (r.generated.length ? ' · OT nuevas: ' + r.generated.join(', ') : '')); reload(p.id); });
+          });
+        };
+      });
+    });
+  };
+
   // ── Disponibilidad (registro diario en días hábiles) ──
   var MARK = { D: 'Disponible', C: 'FDS correctivo', P: 'FDS preventivo', S: 'Siniestro', A: 'FDS administrativo' };
   var MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   function monthName(m) { return MONTHS[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4); }
   VIEWS.disponibilidad = function (main, month0) {
-    var month = month0 || today().slice(0, 7), site = S.availSite || '';
+    var month = month0 || today().slice(0, 7), site = S.site;
     return Promise.all([call('availability.month', { month: month, site: site }), call('availability.year', { year: Number(month.slice(0, 4)), site: site })]).then(function (res) {
       var r = res[0], trend = res[1], f = r.fleet, edit = can('vehicle.change_status');
       var wd = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
@@ -803,7 +887,7 @@
       main.innerHTML = '<div class="stack"><div class="row between"><div><h1>Disponibilidad de flota</h1><p class="muted">Registro diario en días hábiles: lunes a sábado, sin domingos ni festivos. ' + esc(pol) + '</p></div>'
         + '<div class="row">' + (edit ? '<label class="btn secondary" style="cursor:pointer">Cargar cuadro Excel<input type="file" id="cx" accept=".xls,.xlsx" style="display:none"></label>' : '') + '<button class="btn secondary" id="gs">Exportar a Google Sheets</button><button class="btn secondary" id="csv">Descargar CSV</button>' + (can('admin.settings') ? '<button class="btn secondary" id="pol">Política</button>' : '') + '</div></div>'
         + '<div class="row"><button class="btn secondary" data-go2="' + prev + '">←</button><input type="month" id="mm" value="' + month + '" style="width:auto"><button class="btn secondary" data-go2="' + next + '"' + (next > today().slice(0, 7) ? ' disabled' : '') + '>→</button>'
-        + '<select id="ss" style="max-width:220px">' + listOpts(S.cat.sites, 'id', 'name', site, 'Todas las sedes') + '</select></div>'
+        + (site ? '<span class="badge b-brand">' + esc(siteLabel()) + '</span>' : '') + '</div>'
         + '<div class="grid c4"><div class="card"><p class="small muted">Disponibilidad ' + esc(monthName(month)) + '</p><p class="stat num" style="color:' + (f.availability != null && f.availability < 0.95 ? 'var(--warn)' : 'var(--ok)') + '">' + pct(f.availability) + '</p><p class="small muted">Meta ≥ 95 %</p></div>'
         + '<div class="card"><p class="small muted">' + (r.policy.includePreventive ? 'Sin contar preventivos' : 'Si se descontaran preventivos') + '</p><p class="stat num">' + pct(r.policy.includePreventive ? f.withoutPreventive : f.withPreventive) + '</p><p class="small muted">referencia</p></div>'
         + '<div class="card"><p class="small muted">Días FDS correctivo / preventivo</p><p class="stat num">' + f.correctiveDays + ' / ' + f.preventiveDays + '</p><p class="small muted">de ' + f.requiredDays + ' vehículo-días</p></div>'
@@ -814,7 +898,6 @@
         + '</div>';
       $$('[data-go2]', main).forEach(function (b) { b.onclick = function () { go('disponibilidad/' + b.dataset.go2); }; });
       $('#mm').onchange = function () { if (this.value) go('disponibilidad/' + this.value); };
-      $('#ss').onchange = function () { S.availSite = this.value; VIEWS.disponibilidad(main, month).catch(fail); };
       $('#csv').onclick = function () {
         var lines = [['Placa', 'Sede'].concat(r.days).concat(['FDS correctivo', 'FDS preventivo', 'Disponibilidad']).join(';')];
         r.vehicles.forEach(function (v) { lines.push([v.plate, v.site].concat(r.days.map(function (d) { var m = v.marks[d]; return !m ? '' : m.mark === 'D' ? '' : m.mark === 'C' || m.mark === 'P' ? 'FDS-' + m.mark : m.mark; })).concat([v.c, v.p, v.availability == null ? '' : String(Math.round(v.availability * 1000) / 10).replace('.', ',') + '%']).join(';')); });

@@ -56,13 +56,13 @@ export function createRequest(ctx: Ctx, b: RequestInput) {
   return { id, number, priority, vehicleStatus: next, readingNote };
 }
 
-export function listRequests(ctx: Ctx, f: { status?: string } = {}) {
+export function listRequests(ctx: Ctx, f: { status?: string; site?: string } = {}) {
   need(ctx, 'work_request.create');
   const vehicles = new Map(ctx.db.all<Vehicle>('vehicles').map((v) => [v.id, v]));
   const orders = new Map(ctx.db.all<WorkOrder>('work_orders').map((o) => [o.id, o]));
   const mineOnly = !ctx.user.permissions.includes('work_request.review');
   return ctx.db.all<WorkRequest>('work_requests')
-    .filter((r) => { const v = vehicles.get(r.vehicleId); return v && inScope(ctx.user, v) && (!mineOnly || r.reportedBy === ctx.user.id) && (!f.status || (f.status === 'pending' ? r.status === 'new' || r.status === 'in_review' : r.status === f.status)); })
+    .filter((r) => { const v = vehicles.get(r.vehicleId); return v && inScope(ctx.user, v) && (!f.site || v.siteId === f.site) && (!mineOnly || r.reportedBy === ctx.user.id) && (!f.status || (f.status === 'pending' ? r.status === 'new' || r.status === 'in_review' : r.status === f.status)); })
     .sort((a, b) => b.reportedAt.localeCompare(a.reportedAt)).slice(0, 200)
     .map((r) => ({ ...r, plate: vehicles.get(r.vehicleId)!.plate, site: siteName(ctx, vehicles.get(r.vehicleId)!.siteId), workOrderNumber: r.workOrderId ? orders.get(r.workOrderId)?.number ?? null : null }));
 }
@@ -118,13 +118,13 @@ function event(ctx: Ctx, workOrderId: string, action: string, fromStatus: string
   ctx.db.insert<WoEvent>('wo_events', { id: ctx.p.uuid(), workOrderId, action, fromStatus, toStatus, comment, userId: ctx.user.id === 'system' ? null : ctx.user.id, at: ctx.p.now().toISOString() });
 }
 
-export function listOrders(ctx: Ctx, f: { status?: 'open' | 'closed' | 'all'; vehicleId?: string } = {}) {
+export function listOrders(ctx: Ctx, f: { status?: 'open' | 'closed' | 'all'; vehicleId?: string; site?: string } = {}) {
   need(ctx, 'work_order.view');
   const vehicles = new Map(ctx.db.all<Vehicle>('vehicles').map((v) => [v.id, v]));
   const canCost = ctx.user.permissions.includes('cost.view');
   const open = (o: WorkOrder) => !['closed', 'cancelled'].includes(o.status);
   return ctx.db.all<WorkOrder>('work_orders')
-    .filter((o) => { const v = vehicles.get(o.vehicleId); return v && inScope(ctx.user, v) && (!f.vehicleId || o.vehicleId === f.vehicleId) && (f.status === 'all' || (f.status === 'closed' ? !open(o) : open(o))); })
+    .filter((o) => { const v = vehicles.get(o.vehicleId); return v && inScope(ctx.user, v) && (!f.site || o.siteId === f.site) && (!f.vehicleId || o.vehicleId === f.vehicleId) && (f.status === 'all' || (f.status === 'closed' ? !open(o) : open(o))); })
     .sort((a, b) => (f.status === 'closed' ? (b.closedAt ?? '').localeCompare(a.closedAt ?? '') : a.priority.localeCompare(b.priority) || a.createdAt.localeCompare(b.createdAt)))
     .slice(0, 300)
     .map((o) => ({ id: o.id, number: o.number, plate: vehicles.get(o.vehicleId)!.plate, vehicleId: o.vehicleId, site: siteName(ctx, o.siteId), type: o.type, priority: o.priority, status: o.status, origin: o.origin, description: o.description, createdAt: o.createdAt, closedAt: o.closedAt, totalCost: canCost ? o.totalCost : null }));

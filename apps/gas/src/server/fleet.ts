@@ -87,6 +87,12 @@ export function updateVehicle(ctx: Ctx, id: string, b: VehicleInput) {
   need(ctx, 'vehicle.edit');
   const v = scopedVehicle(ctx, id);
   const patch: Partial<Vehicle> = { ...fields(b), updatedAt: ctx.p.now().toISOString() };
+  if (b.plate != null && normalizePlate(b.plate) !== v.plate) {
+    const plate = normalizePlate(b.plate);
+    if (!/^[A-Z0-9]{5,7}$/.test(plate)) throw new AppError('VALIDATION_ERROR', 'Placa inválida');
+    if (ctx.db.all<Vehicle>('vehicles').some((x) => x.id !== id && normalizePlate(x.plate) === plate)) throw new AppError('DUPLICATE', `La placa ${plate} ya existe`, 409);
+    patch.plate = plate;
+  }
   if (b.make || b.model || b.typeCode) {
     const cur = ctx.db.get<VehicleModel>('vehicle_models', v.modelId);
     patch.modelId = findOrCreateModel(ctx, b.make ?? cur?.make ?? '', b.model ?? cur?.model ?? '', b.typeCode ?? cur?.typeCode ?? '');
