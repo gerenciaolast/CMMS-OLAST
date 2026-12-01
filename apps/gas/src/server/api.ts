@@ -36,7 +36,7 @@ export function cellDay(p: Platform, v: unknown): string | null {
 }
 
 export const READ_ONLY = new Set([
-  'me', 'catalogs', 'settings.get', 'plans.list', 'vehicles.list', 'vehicles.get', 'pm.forecast', 'pm.plans', 'pm.vehicle', 'requests.list', 'orders.list', 'orders.get',
+  'me', 'boot', 'catalogs', 'settings.get', 'plans.list', 'vehicles.list', 'vehicles.get', 'pm.forecast', 'pm.plans', 'pm.vehicle', 'requests.list', 'orders.list', 'orders.get',
   'availability.month', 'availability.year', 'inspections.mine', 'inspections.start', 'inspections.get', 'inspections.daily', 'ituran.status', 'notifications.list', 'users.list', 'home',
 ]);
 
@@ -59,6 +59,8 @@ export function handlers(deps: ApiDeps): Record<string, Handler> {
       drivers: ctx.user.permissions.includes('vehicle.edit') ? ctx.db.all<Driver>('drivers').filter((d) => d.active) : [],
     }),
     home: (ctx, a) => home(ctx, s(a, 'site')),
+    /** Arranque de la web en una sola llamada (usuario + catálogos). */
+    boot: (ctx) => ({ me: me(ctx.db, ctx.user), catalogs: handlers(deps).catalogs!(ctx, {}) }),
 
     'vehicles.list': (ctx, a) => V.listVehicles(ctx, { site: s(a, 'site'), status: s(a, 'status'), q: s(a, 'q') }),
     'vehicles.get': (ctx, a) => ({ ...V.vehicleDetail(ctx, String(a.id)), pm: PM.vehicleSchedules(ctx, String(a.id)) }),

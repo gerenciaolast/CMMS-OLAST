@@ -35,7 +35,17 @@ documentos que inmovilizan y prioridad por criticidad.
 - **Planes de mantenimiento** editables: crear, copiar, editar y eliminar planes; agregar, ajustar y quitar rutinas
   (intervalo en km y/o días, rutinas incluidas, tareas, horas); asignar un plan a varios vehículos a la vez.
   Al cambiar una rutina se recalculan los vehículos del plan; las OT ya generadas no cambian.
-- **El administrador puede hacer todo**: editar la ficha (incluida la placa), planes, estados, OT y configuración.
+- **El administrador puede hacer todo**: editar los datos de cada vehículo (placa, marca, línea, tipo, año, licencia,
+  propiedad y corrección del kilometraje) desde el botón «Editar» de la Flota o de la hoja de vida, planes, estados, OT
+  y configuración. Cambiar la marca, línea o tipo de un vehículo no afecta a los demás.
+- **Umbrales por rutina**: % de alarma «próximo» (80 % por defecto), % en que se genera la OT (90 %) y tolerancia antes
+  de «vencido» (10 %), editables en Planes de mantenimiento.
+
+## Velocidad
+
+Apps Script tarda unos segundos en «despertar» la primera vez que se abre el enlace (o después de un rato sin uso); luego
+cada acción toma alrededor de 1 a 2 segundos, porque cada consulta lee la hoja de Google. Esto es normal en Google y no
+empeora con el uso: el arranque se hace en una sola llamada y al guardar no se releen los historiales.
 - **Disponibilidad** (registro diario, ver abajo).
 - **Cumplimiento de inspección** del día.
 - **Kilometraje Ituran**: lectura automática del correo, carga manual del Excel e historial.

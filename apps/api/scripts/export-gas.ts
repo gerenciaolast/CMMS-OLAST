@@ -90,6 +90,7 @@ async function main() {
     routines: routines.map((r) => ({
       id: r.id, planId: r.planId, code: r.code, name: r.name, sequence: r.sequence, intervalDistance: r.intervalDistance, intervalDays: r.intervalDays, includes: r.includes,
       tasks: routineTasks.filter((t) => t.routineId === r.id).sort((a, b) => a.sequence - b.sequence).map((t) => t.description), estimatedHours: n(r.estimatedHours),
+      generateAtPct: n(r.generateAtPct), tolerancePct: n(r.tolerancePct), upcomingAtPct: null,
     })),
     pm_schedules: schedules.map((s) => ({
       id: s.id, vehicleId: s.vehicleId, routineId: s.routineId, lastDoneAt: iso(s.lastDoneAt), lastDoneMeter: s.lastDoneMeter, baselineEstimated: s.baselineEstimated, nextDueMeter: s.nextDueMeter,

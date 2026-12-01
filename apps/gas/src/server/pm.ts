@@ -30,7 +30,7 @@ export function recomputeVehicle(ctx: Ctx, vehicleId: string, asOf = ctx.p.now()
     const r = routines.get(s.routineId);
     if (!r) continue;
     const res = computePmSchedule(
-      { intervalDistance: r.intervalDistance, intervalDays: r.intervalDays },
+      { intervalDistance: r.intervalDistance, intervalDays: r.intervalDays, upcomingAtPct: r.upcomingAtPct ?? undefined, generateAtPct: r.generateAtPct ?? undefined, tolerancePct: r.tolerancePct ?? undefined },
       { lastDoneAt: new Date(s.lastDoneAt), lastDoneMeter: s.lastDoneMeter },
       { asOf, meter: v.currentOdometer ?? s.lastDoneMeter, avgDailyUsage: avg },
     );
@@ -66,7 +66,7 @@ export function recomputeVehicle(ctx: Ctx, vehicleId: string, asOf = ctx.p.now()
       isHistorical: false, isRework: false, cancelReason: null, createdBy: null, createdAt: now,
     };
     ctx.db.insert('work_orders', wo);
-    ctx.db.insert<WoEvent>('wo_events', { id: ctx.p.uuid(), workOrderId: wo.id, action: 'create', fromStatus: null, toStatus: 'planned', comment: overdue ? 'Generada automáticamente: rutina VENCIDA' : 'Generada automáticamente al 90 % del intervalo', userId: null, at: now });
+    ctx.db.insert<WoEvent>('wo_events', { id: ctx.p.uuid(), workOrderId: wo.id, action: 'create', fromStatus: null, toStatus: 'planned', comment: overdue ? 'Generada automáticamente: rutina VENCIDA' : `Generada automáticamente al ${Math.round((r.generateAtPct ?? 0.9) * 100)} % del intervalo`, userId: null, at: now });
     for (const s of schedules.filter((x) => x.routineId === r.id)) ctx.db.update<PmSchedule>('pm_schedules', s.id, { openWorkOrderId: wo.id });
     generated.push(wo);
   }

@@ -79,7 +79,13 @@ export function deletePlan(ctx: Ctx, id: string) {
   return { deleted: plan.code };
 }
 
-export interface RoutineInput { planId?: string; code?: string; name?: string; sequence?: number; intervalDistance?: number | null; intervalDays?: number | null; includes?: string[]; tasks?: string[] | string; estimatedHours?: number | null }
+export interface RoutineInput {
+  planId?: string; code?: string; name?: string; sequence?: number; intervalDistance?: number | null; intervalDays?: number | null; includes?: string[]; tasks?: string[] | string; estimatedHours?: number | null;
+  /** En porcentaje (80 = 80 %). */
+  upcomingPct?: number | string | null; generatePct?: number | string | null; tolerancePct?: number | string | null;
+}
+
+const pctOf = (v: unknown) => (v == null || v === '' ? null : Number(String(v).replace(',', '.')));
 
 export function saveRoutine(ctx: Ctx, id: string | null, b: RoutineInput) {
   need(ctx, 'pm_plan.manage');
@@ -102,7 +108,15 @@ export function saveRoutine(ctx: Ctx, id: string | null, b: RoutineInput) {
   const tasks = (Array.isArray(b.tasks) ? b.tasks : String(b.tasks ?? '').split('\n')).map((t) => clean(t)).filter(Boolean);
   if (!tasks.length) throw new AppError('VALIDATION_ERROR', 'Escriba al menos una tarea (una por línea)');
   const hours = b.estimatedHours == null || (b.estimatedHours as unknown) === '' ? null : Math.round(Number(b.estimatedHours) * 10) / 10;
+  const up = pctOf(b.upcomingPct) ?? (existing?.upcomingAtPct != null ? existing.upcomingAtPct * 100 : 80);
+  const gen = pctOf(b.generatePct) ?? (existing?.generateAtPct != null ? existing.generateAtPct * 100 : 90);
+  const tol = pctOf(b.tolerancePct) ?? (existing?.tolerancePct != null ? existing.tolerancePct * 100 : 10);
+  if ([up, gen, tol].some((x) => !Number.isFinite(x))) throw new AppError('VALIDATION_ERROR', 'Los porcentajes deben ser números');
+  if (!(gen >= 50 && gen <= 100)) throw new AppError('VALIDATION_ERROR', 'La OT se genera entre el 50 % y el 100 % del intervalo');
+  if (!(up >= 30 && up < gen)) throw new AppError('VALIDATION_ERROR', 'La alarma «próximo» debe ser menor que el % de generación de la OT (y al menos 30 %)');
+  if (!(tol >= 0 && tol <= 50)) throw new AppError('VALIDATION_ERROR', 'La tolerancia debe estar entre 0 % y 50 %');
   const data = {
+    upcomingAtPct: Math.round(up * 10) / 1000, generateAtPct: Math.round(gen * 10) / 1000, tolerancePct: Math.round(tol * 10) / 1000,
     code, name, sequence: posInt(b.sequence) ?? existing?.sequence ?? siblings.length + 1, intervalDistance: km && km > 0 ? km : null, intervalDays: days && days > 0 ? days : null,
     includes, tasks, estimatedHours: hours,
   };

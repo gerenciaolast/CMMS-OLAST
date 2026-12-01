@@ -52,8 +52,7 @@ export function workdays(month: string, until?: string) {
 
 type Interval = StatusLog & { kind: 'C' | 'P' | 'S' | 'A' | null };
 
-function classify(ctx: Ctx, logs: StatusLog[]): Interval[] {
-  const woType = new Map(ctx.db.all<WorkOrder>('work_orders').map((o) => [o.id, o.type]));
+function classify(woType: Map<string, string>, logs: StatusLog[]): Interval[] {
   return logs.map((l) => {
     let kind: Interval['kind'] = null;
     if (UNAVAILABLE_FOR_AVAILABILITY.includes(l.status as VehicleStatus))
@@ -93,13 +92,16 @@ export function monthReport(ctx: Ctx, month: string, f: { site?: string } = {}) 
   const pol = policy(ctx);
   const includePm = pol.includes(month);
   const logs = ctx.db.all<StatusLog>('status_log');
+  const woType = new Map(ctx.db.all<WorkOrder>('work_orders').map((o) => [o.id, o.type]));
+  const byVehicle = new Map<string, StatusLog[]>();
+  for (const l of logs) (byVehicle.get(l.vehicleId) ?? byVehicle.set(l.vehicleId, []).get(l.vehicleId)!).push(l);
   const marks = ctx.db.all<AvailabilityMark>('availability_marks').filter((m) => m.day.startsWith(month));
   const siteLogs = ctx.db.all<SiteLog>('site_log');
   // La sede se toma día por día del historial de traslados: un vehículo trasladado a mitad de mes suma en cada sede sus días.
   const vehicles = ctx.db.all<Vehicle>('vehicles').filter((v) => inScope(ctx.user, v) || siteLogs.some((l) => l.vehicleId === v.id && inScope(ctx.user, { siteId: l.siteId }))).sort((a, b) => a.plate.localeCompare(b.plate));
   let required = 0, c = 0, p = 0;
   const rows = vehicles.map((v) => {
-    const intervals = classify(ctx, logs.filter((l) => l.vehicleId === v.id));
+    const intervals = classify(woType, byVehicle.get(v.id) ?? []);
     const own = new Map(marks.filter((m) => m.vehicleId === v.id).map((m) => [m.day, m]));
     const vLogs = siteLogs.filter((l) => l.vehicleId === v.id);
     const sites = new Set<string>();

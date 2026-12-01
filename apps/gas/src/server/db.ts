@@ -103,10 +103,13 @@ export function fromCell(t: Table, col: string, v: unknown): unknown {
 export class SheetsDb implements Db {
   /** Caché por solicitud: filas, número de fila en la hoja e índice por clave. */
   private readonly cache = new Map<Table, { rows: Row[]; rowNo: Map<string, number> }>();
+  private readonly sheets = new Map<Table, SheetLike>();
 
   constructor(private readonly ss: SpreadsheetLike) {}
 
   private sheet(t: Table): SheetLike {
+    const known = this.sheets.get(t);
+    if (known) return known;
     let sh = this.ss.getSheetByName(t);
     if (!sh) {
       sh = this.ss.insertSheet(t);
@@ -114,6 +117,7 @@ export class SheetsDb implements Db {
       sh.getRange(1, 1, 1, cols.length).setValues([cols]);
       sh.setFrozenRows(1);
     }
+    this.sheets.set(t, sh);
     return sh;
   }
 
@@ -122,8 +126,10 @@ export class SheetsDb implements Db {
     if (hit) return hit;
     const sh = this.sheet(t);
     const cols = (TABLES[t] as TableDef).columns;
-    const n = sh.getLastRow() - 1;
-    const values = n > 0 ? sh.getRange(2, 1, n, cols.length).getValues() : [];
+    // Una sola lectura con el encabezado: si la versión nueva agregó columnas al final, se completa el encabezado.
+    const all = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), cols.length).getValues();
+    if (cols.some((c, j) => all[0]?.[j] !== c)) sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+    const values = all.slice(1);
     const k = keyOf(t);
     const rows: Row[] = [];
     const rowNo = new Map<string, number>();
@@ -158,13 +164,13 @@ export class SheetsDb implements Db {
     return r ? ({ ...r } as T) : undefined;
   }
   insert<T>(t: Table, row: T): T {
-    const e = this.load(t);
+    // No se lee la tabla para insertar (historiales como audit y notificaciones crecen sin parar).
+    const e = this.cache.get(t);
     const r = normalize(t, row as Row);
     const sh = this.sheet(t);
     const at = Math.max(sh.getLastRow(), 1) + 1;
     this.write(t, at, r);
-    e.rows.push(r);
-    e.rowNo.set(String(r[keyOf(t)]), at);
+    if (e) { e.rows.push(r); e.rowNo.set(String(r[keyOf(t)]), at); }
     return row;
   }
   update<T>(t: Table, key: string, patch: Partial<T>): T {

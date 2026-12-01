@@ -25,7 +25,7 @@ export const TABLES = {
   document_types: { columns: ['code', 'name', 'isBlocking', 'alertDays'], json: ['alertDays'], key: 'code' },
   vehicle_documents: { columns: ['id', 'vehicleId', 'typeCode', 'number', 'issuer', 'issuedAt', 'expiresAt'] },
   plans: { columns: ['id', 'code', 'name', 'description'] },
-  routines: { columns: ['id', 'planId', 'code', 'name', 'sequence', 'intervalDistance', 'intervalDays', 'includes', 'tasks', 'estimatedHours'], json: ['includes', 'tasks'] },
+  routines: { columns: ['id', 'planId', 'code', 'name', 'sequence', 'intervalDistance', 'intervalDays', 'includes', 'tasks', 'estimatedHours', 'upcomingAtPct', 'generateAtPct', 'tolerancePct'], json: ['includes', 'tasks'] },
   pm_schedules: { columns: ['id', 'vehicleId', 'routineId', 'lastDoneAt', 'lastDoneMeter', 'baselineEstimated', 'nextDueMeter', 'nextDueDate', 'projectedDueDate', 'pctConsumed', 'status', 'openWorkOrderId', 'computedAt'] },
   work_requests: {
     columns: ['id', 'number', 'vehicleId', 'source', 'description', 'systemCode', 'canOperate', 'consequence', 'priority', 'status', 'odometer', 'workOrderId', 'reportedBy', 'reportedAt', 'reviewedBy', 'reviewedAt', 'rejectionReason', 'photos'],
@@ -56,7 +56,7 @@ export type Table = keyof typeof TABLES;
 export const keyOf = (t: Table) => (TABLES[t] as TableDef).key ?? 'id';
 
 /** Columnas numéricas y booleanas (en la hoja todo se guarda como texto plano para que Sheets no lo reinterprete). */
-export const NUMERIC = new Set(['maxDailyUsage', 'year', 'loadCapacityKg', 'currentOdometer', 'value', 'sequence', 'intervalDistance', 'intervalDays', 'estimatedHours', 'lastDoneMeter', 'nextDueMeter', 'pctConsumed', 'odometer', 'odometerIn', 'laborCost', 'partsCost', 'externalCost', 'totalCost', 'level', 'responseHours', 'resolutionHours', 'failedLogins', 'durationSeconds']);
+export const NUMERIC = new Set(['maxDailyUsage', 'year', 'loadCapacityKg', 'currentOdometer', 'value', 'sequence', 'intervalDistance', 'intervalDays', 'estimatedHours', 'upcomingAtPct', 'generateAtPct', 'tolerancePct', 'lastDoneMeter', 'nextDueMeter', 'pctConsumed', 'odometer', 'odometerIn', 'laborCost', 'partsCost', 'externalCost', 'totalCost', 'level', 'responseHours', 'resolutionHours', 'failedLogins', 'durationSeconds']);
 export const BOOLEAN = new Set(['active', 'mustChangePassword', 'isFlagged', 'isPrimary', 'isBlocking', 'baselineEstimated', 'isHistorical', 'isRework', 'isCritical', 'requiresPhotoOnFail']);
 /** Tablas sin conversión de tipos (valores libres). */
 export const UNTYPED = new Set<Table>(['settings']);
@@ -83,7 +83,9 @@ export interface VehicleDriver { id: string; vehicleId: string; driverId: string
 export interface DocumentType { code: string; name: string; isBlocking: boolean; alertDays: number[] }
 export interface VehicleDocument { id: string; vehicleId: string; typeCode: string; number: string | null; issuer: string | null; issuedAt: string | null; expiresAt: string | null }
 export interface Plan { id: string; code: string; name: string; description: string | null }
-export interface Routine { id: string; planId: string; code: string; name: string; sequence: number; intervalDistance: number | null; intervalDays: number | null; includes: string[]; tasks: string[]; estimatedHours: number | null }
+export interface Routine { id: string; planId: string; code: string; name: string; sequence: number; intervalDistance: number | null; intervalDays: number | null; includes: string[]; tasks: string[]; estimatedHours: number | null;
+  /** Umbrales (fracción): alarma «próximo», generación de la OT y tolerancia antes de «vencido». Vacío = 80 % / 90 % / 10 %. */
+  upcomingAtPct?: number | null; generateAtPct?: number | null; tolerancePct?: number | null }
 export interface PmSchedule {
   id: string; vehicleId: string; routineId: string; lastDoneAt: string; lastDoneMeter: number; baselineEstimated: boolean; nextDueMeter: number | null; nextDueDate: string | null;
   projectedDueDate: string | null; pctConsumed: number; status: string; openWorkOrderId: string | null; computedAt: string | null;

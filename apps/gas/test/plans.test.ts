@@ -79,4 +79,29 @@ describe('Administrador: vehículos y planes de mantenimiento editables; filtro 
     expect(call(admin, 'availability.month', { month: '2026-11', site: cal.id }).vehicles).toHaveLength(1);
     expect(call(admin, 'home', { site: cal.id }).pendingRequests).toBe(1);
   });
+
+  it('editar marca, línea o tipo de un vehículo no cambia a los demás', () => {
+    call(admin, 'vehicles.update', { id: v1, make: 'Foton', model: 'Aumark', typeCode: 'CAR' });
+    call(admin, 'vehicles.update', { id: v2, make: 'Foton', model: 'Aumark', typeCode: 'CPE' });
+    expect(call(admin, 'vehicles.get', { id: v1 }).model).toMatchObject({ make: 'FOTON', model: 'AUMARK', typeCode: 'CAR' });
+    expect(call(admin, 'vehicles.get', { id: v2 }).model).toMatchObject({ make: 'FOTON', model: 'AUMARK', typeCode: 'CPE' });
+    // Corrección de kilometraje por el administrador
+    call(admin, 'vehicles.update', { id: v1, currentOdometer: 10_500 });
+    expect(call(admin, 'vehicles.get', { id: v1 }).vehicle.currentOdometer).toBe(10_500);
+  });
+
+  it('porcentajes de alarma, generación de OT y tolerancia por rutina', () => {
+    const { id: planId } = call(admin, 'plans.save', { code: 'PRUEBA', name: 'Plan de prueba' });
+    expect(() => call(admin, 'routines.save', { planId, code: 'A', name: 'Servicio A', intervalDistance: 10_000, tasks: 'Aceite', upcomingPct: 95, generatePct: 90 })).toThrow(/menor/);
+    call(admin, 'routines.save', { planId, code: 'A', name: 'Servicio A', intervalDistance: 10_000, tasks: 'Aceite', upcomingPct: 50, generatePct: 70, tolerancePct: 5 });
+    call(admin, 'plans.assign', { planId, vehicleIds: [v1] });
+    p.advance(5 * 86_400_000);
+    call(admin, 'vehicles.reading', { id: v1, value: 15_500 }); // 55 %: alarma «próximo»
+    expect(call(admin, 'pm.vehicle', { id: v1 }).schedules[0].status).toBe('upcoming');
+    p.advance(1 * 86_400_000);
+    const r = call(admin, 'vehicles.reading', { id: v1, value: 16_800 }); // 68 %: todavía sin OT
+    expect(r.pmGenerated).toHaveLength(0);
+    p.advance(1 * 86_400_000);
+    expect(call(admin, 'vehicles.reading', { id: v1, value: 17_100 }).pmGenerated).toHaveLength(1); // 71 %: se genera la OT
+  });
 });

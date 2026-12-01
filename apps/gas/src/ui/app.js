@@ -272,8 +272,8 @@
   }
 
   function boot(mustChange) {
-    return Promise.all([S.me ? S.me : call('me'), call('catalogs')]).then(function (r) {
-      S.me = r[0]; S.cat = r[1];
+    return call('boot').then(function (r) {
+      S.me = r.me; S.cat = r.catalogs;
       var start = (START || location.hash || '').replace(/^#\/?/, '');
       if (!start) start = S.me.role === 'driver' ? 'inspeccion' : 'inicio';
       go(start);
@@ -320,7 +320,7 @@
       + '<div class="grid c2">' + f('fsv', 'Servicio (público / particular)', v.serviceType) + f('fc', 'Color', v.color) + '</div>'
       + '<div class="grid c2">' + f('fv', 'VIN / chasis', v.vin) + f('fe', 'N.º motor', v.engineNumber) + '</div>'
       + '<div class="grid c2">' + f('fl', 'N.º licencia de tránsito', attrs.licenseNumber) + f('fk', 'Capacidad de carga (kg)', v.loadCapacityKg, ' inputmode="numeric"') + '</div>'
-      + '<div class="grid c2">' + f('fmb', 'Mantenimiento a cargo de', attrs.maintenanceBy || (preset.maintenanceBy || 'OLAST')) + (isNew ? f('fkm', 'Kilometraje actual', preset.km || '', ' inputmode="numeric"') : '') + '</div>'
+      + '<div class="grid c2">' + f('fmb', 'Mantenimiento a cargo de', attrs.maintenanceBy || (preset.maintenanceBy || 'OLAST')) + (isNew ? f('fkm', 'Kilometraje actual', preset.km || '', ' inputmode="numeric"') : can('admin.settings') ? f('fkm', 'Kilometraje actual (corrección)', v.currentOdometer, ' inputmode="numeric"') : '') + '</div>'
       + (isNew ? '<label class="field"><span>Fecha de ingreso a la flota</span><input id="fd" type="date" value="' + today() + '"></label>' : '')
       + '<label class="field"><span>Observaciones</span><textarea id="fn" rows="2">' + esc(v.notes || '') + '</textarea></label>';
     modal(isNew ? 'Ingresar vehículo a la flota' : 'Editar ficha · ' + v.plate, body, isNew ? 'Ingresar' : 'Guardar', function (mm) {
@@ -332,7 +332,7 @@
       if (isNew) return call('vehicles.create', Object.assign(data, { plate: val('#fp', mm), siteId: val('#fs', mm), currentOdometer: num('#fkm', mm), startedAt: val('#fd', mm) })).then(function (r) {
         toast('Vehículo ' + r.plate + ' ingresado. Asígnele plan preventivo y criticidad.'); go('vehiculo/' + r.id);
       });
-      return call('vehicles.update', Object.assign(data, { id: v.id, plate: val('#fp', mm) })).then(function () { toast('Ficha actualizada'); render(); });
+      return call('vehicles.update', Object.assign(data, { id: v.id, plate: val('#fp', mm), currentOdometer: $('#fkm', mm) ? num('#fkm', mm) : null })).then(function () { toast('Ficha actualizada'); render(); });
     });
   }
 
@@ -344,14 +344,18 @@
     var load = function () {
       return call('vehicles.list', { q: val('#q'), site: S.site, status: val('#st') }).then(function (rows) {
         $('#count').textContent = rows.length + ' vehículo(s)' + (S.site ? ' en ' + siteLabel() : '');
-        $('#list').innerHTML = rows.length ? '<div class="table-wrap"><table><thead><tr><th>Placa</th><th>Modelo</th><th>Sede</th><th>Estado</th><th>Crit.</th><th>Kilometraje</th><th>Preventivo</th><th>Alertas</th></tr></thead><tbody>'
+        $('#list').innerHTML = rows.length ? '<div class="table-wrap"><table><thead><tr><th>Placa</th><th>Modelo</th><th>Sede</th><th>Estado</th><th>Crit.</th><th>Kilometraje</th><th>Preventivo</th><th>Alertas</th>' + (can('vehicle.edit') ? '<th></th>' : '') + '</tr></thead><tbody>'
           + rows.map(function (v) {
             return '<tr><td>' + link('vehiculo/' + v.id, '<b>' + esc(v.plate) + '</b>') + '</td><td>' + esc(v.model) + '<div class="small muted">' + esc(v.type) + '</div></td><td>' + esc(v.site) + '</td><td>' + statusBadge(v.status) + '</td>'
               + '<td>' + (v.criticality ? badge(v.criticality, v.criticality === 'A' ? 'b-danger' : v.criticality === 'B' ? 'b-warn' : '') : '<span class="muted">—</span>') + '</td>'
               + '<td class="num">' + km(v.currentOdometer) + '<div class="small muted">' + day(v.lastReadingAt) + '</div></td>'
               + '<td>' + (v.pmStatus ? badge(({ ok: 'Al día', upcoming: 'Próximo', due: 'Por ejecutar', overdue: 'Vencido' })[v.pmStatus], PM_TONE[v.pmStatus]) : '<span class="muted small">Sin plan</span>') + '</td>'
-              + '<td>' + (v.docsAlert === 'expired' ? badge('Documento vencido', 'b-danger') : v.docsAlert ? badge('Documentos', 'b-warn') : '') + (v.missing ? ' ' + badge(v.missing + ' dato(s) faltante(s)', '') : '') + '</td></tr>';
+              + '<td>' + (v.docsAlert === 'expired' ? badge('Documento vencido', 'b-danger') : v.docsAlert ? badge('Documentos', 'b-warn') : '') + (v.missing ? ' ' + badge(v.missing + ' dato(s) faltante(s)', '') : '') + '</td>'
+              + (can('vehicle.edit') ? '<td><button class="btn secondary" data-edv="' + esc(v.id) + '">Editar</button></td>' : '') + '</tr>';
           }).join('') + '</tbody></table></div>' : '<div class="card muted">No hay vehículos con ese filtro.</div>';
+        $$('[data-edv]').forEach(function (b) {
+          b.onclick = function () { call('vehicles.get', { id: b.dataset.edv }).then(function (d) { vehicleForm(Object.assign({}, d.vehicle, { model: d.model })); }, fail); };
+        });
       });
     };
     if ($('#nv')) $('#nv').onclick = function () { vehicleForm(null); };
@@ -369,7 +373,7 @@
       if (can('work_request.create')) actions.push('<button class="btn secondary" id="aReq">Reportar falla</button>');
       if (can('work_order.plan')) actions.push('<button class="btn secondary" id="aWo">Nueva OT</button>');
       if (can('vehicle.change_status')) actions.push('<button class="btn secondary" id="aSt">Cambiar estado</button>');
-      if (can('vehicle.edit') && v.status !== 'retired') actions.push('<button class="btn secondary" id="aEdit">Editar ficha</button>');
+      if (can('vehicle.edit')) actions.push('<button class="btn" id="aEdit">Editar datos del vehículo</button>');
       if (can('vehicle.edit') && v.status !== 'retired') actions.push('<button class="btn secondary" id="aSite">Trasladar de sede</button>');
       if (can('vehicle.edit') && v.status === 'retired') actions.push('<button class="btn" id="aBack">Reingresar a la flota</button>');
       if (can('vehicle.edit')) actions.push('<button class="btn secondary" id="aCrit">Criticidad</button>');
@@ -415,7 +419,7 @@
         + (v.statusReason ? '<p class="small" style="margin-top:6px">' + esc(v.statusReason) + '</p>' : '') + '</div>'
         + '<div class="row">' + actions.join('') + '</div>' + missing
         + (reqs ? '<div class="card"><h2>Avisos abiertos</h2><ul class="list">' + reqs + '</ul></div>' : '')
-        + '<div class="card"><h2>Ficha técnica (licencia de tránsito)</h2><dl class="kv">' + ficha + '</dl></div>'
+        + '<div class="card"><div class="row between" style="margin-bottom:10px"><h2 style="margin:0">Ficha técnica (licencia de tránsito)</h2>' + (can('vehicle.edit') ? '<button class="btn secondary" id="aEdit2">Editar</button>' : '') + '</div><dl class="kv">' + ficha + '</dl></div>'
         + '<div class="card"><h2>Documentos</h2><div class="table-wrap"><table><thead><tr><th>Documento</th><th>Número</th><th>Vence</th><th>Estado</th><th></th></tr></thead><tbody>' + docs + '</tbody></table></div></div>'
         + '<div class="card"><div class="row between"><h2 style="margin:0">Plan de mantenimiento preventivo</h2>' + (can('pm_plan.manage') ? '<div class="row"><select id="planSel" style="width:auto"></select><button class="btn secondary" id="planBtn">Asignar plan</button></div>' : '') + '</div>'
         + '<p class="muted" style="margin:8px 0">' + (pm.plan ? esc(pm.plan.code + ' · ' + pm.plan.name) : 'Sin plan asignado.') + '</p>'
@@ -440,6 +444,7 @@
       });
       bind('#aReq', function () { newRequest(v.id); });
       bind('#aEdit', function () { vehicleForm(Object.assign({}, v, { model: m })); });
+      bind('#aEdit2', function () { vehicleForm(Object.assign({}, v, { model: m })); });
       bind('#aSite', function () {
         modal('Trasladar ' + v.plate + ' de sede', '<p class="muted">Sede actual: <b>' + esc(d.site) + '</b>. Desde la fecha del traslado, el vehículo cuenta en la nueva sede (disponibilidad, OT y avisos).</p>'
           + '<label class="field"><span>Nueva sede</span><select id="ts">' + listOpts(S.cat.sites.filter(function (x) { return x.id !== v.siteId; }), 'id', 'name', '', 'Seleccione') + '</select></label>'
@@ -786,15 +791,17 @@
   VIEWS.planes = function (main, openId) {
     return Promise.all([call('plans.list'), call('vehicles.list', {})]).then(function (res) {
       var plans = res[0], fleet = res[1];
+      var pctTxt = function (x, def) { return Math.round((x == null ? def / 100 : Number(x)) * 100) + ' %'; };
+      var pctVal = function (x, def) { return x == null ? def : Math.round(Number(x) * 1000) / 10; };
       var interval = function (r) { return [r.intervalDistance ? 'cada ' + km(r.intervalDistance) : '', r.intervalDays ? r.intervalDays + ' días' : ''].filter(Boolean).join(' o '); };
       main.innerHTML = '<div class="stack"><div class="row between"><div><h1>Planes de mantenimiento</h1><p class="muted">Cada plan tiene rutinas (A, B, C…) con su intervalo en km y/o días, lo que ocurra primero. Al cambiar una rutina se recalculan los vehículos del plan; las OT ya generadas no cambian.</p></div><button class="btn" id="np">Nuevo plan</button></div>'
         + plans.map(function (p) {
           return '<details class="card" data-plan="' + esc(p.id) + '"' + (p.id === openId ? ' open' : '') + '><summary class="row between" style="cursor:pointer;list-style:none"><div><b>' + esc(p.code) + '</b> · ' + esc(p.name) + '<div class="small muted">' + p.routines.length + ' rutina(s) · ' + p.vehicles.length + ' vehículo(s)</div></div><span class="small muted">Ver / editar ▾</span></summary>'
             + '<div class="stack" style="margin-top:12px">' + (p.description ? '<p class="muted">' + esc(p.description) + '</p>' : '')
             + '<div class="row"><button class="btn secondary" data-ep="' + esc(p.id) + '">Editar plan</button><button class="btn secondary" data-cp="' + esc(p.id) + '">Copiar</button><button class="btn secondary" data-av="' + esc(p.id) + '">Asignar a vehículos</button><button class="btn secondary" data-nr="' + esc(p.id) + '">Agregar rutina</button><button class="btn secondary" data-dp="' + esc(p.id) + '" style="color:var(--danger)">Eliminar</button></div>'
-            + '<div class="table-wrap"><table><thead><tr><th>Rutina</th><th>Intervalo</th><th>Incluye</th><th>Tareas</th><th>Horas</th><th></th></tr></thead><tbody>'
+            + '<div class="table-wrap"><table><thead><tr><th>Rutina</th><th>Intervalo</th><th>Alarma / OT / tolerancia</th><th>Incluye</th><th>Tareas</th><th>Horas</th><th></th></tr></thead><tbody>'
             + p.routines.map(function (r) {
-              return '<tr><td><b>' + esc(r.code) + '</b> ' + esc(r.name) + '</td><td>' + esc(interval(r)) + '</td><td>' + esc((r.includes || []).join(', ') || '—') + '</td>'
+              return '<tr><td><b>' + esc(r.code) + '</b> ' + esc(r.name) + '</td><td>' + esc(interval(r)) + '</td><td class="small">' + esc(pctTxt(r.upcomingAtPct, 80) + ' / ' + pctTxt(r.generateAtPct, 90) + ' / ' + pctTxt(r.tolerancePct, 10)) + '</td><td>' + esc((r.includes || []).join(', ') || '—') + '</td>'
                 + '<td class="small">' + (r.tasks || []).slice(0, 4).map(esc).join('<br>') + ((r.tasks || []).length > 4 ? '<br><span class="muted">+' + (r.tasks.length - 4) + ' más</span>' : '') + '</td><td class="num">' + esc(r.estimatedHours == null ? '—' : r.estimatedHours) + '</td>'
                 + '<td><div class="row"><button class="btn secondary" data-er="' + esc(r.id) + '" data-p="' + esc(p.id) + '">Editar</button><button class="btn secondary" data-dr="' + esc(r.id) + '" data-c="' + esc(r.code) + '">Quitar</button></div></td></tr>';
             }).join('') + '</tbody></table></div>'
@@ -815,10 +822,15 @@
           + '<label class="field"><span>Nombre</span><input id="rn" value="' + esc(r ? r.name : '') + '" placeholder="Ej.: Servicio A · cambio de aceite"></label>'
           + '<div class="grid c2"><label class="field"><span>Cada (km)</span><input id="rk" inputmode="numeric" value="' + esc(r && r.intervalDistance || '') + '"></label><label class="field"><span>o cada (días)</span><input id="rd" inputmode="numeric" value="' + esc(r && r.intervalDays || '') + '"></label></div>'
           + (others.length ? '<div><p class="small" style="font-weight:500;margin-bottom:6px">Incluye las rutinas (al hacer esta, se reinician también)</p><div class="row">' + others.map(function (x) { return '<label class="row" style="gap:6px;margin-right:12px"><input type="checkbox" value="' + esc(x.code) + '" style="width:20px;height:20px"' + (r && (r.includes || []).indexOf(x.code) >= 0 ? ' checked' : '') + '>' + esc(x.code) + '</label>'; }).join('') + '</div></div>' : '')
-          + '<label class="field"><span>Tareas (una por línea)</span><textarea id="rt" rows="8">' + esc(r ? (r.tasks || []).join('\n') : '') + '</textarea></label>'
+          + '<div class="grid c4"><label class="field"><span>Alarma «próximo» al (%)</span><input id="ru" inputmode="decimal" value="' + esc(pctVal(r && r.upcomingAtPct, 80)) + '"></label>'
+          + '<label class="field"><span>Generar la OT al (%)</span><input id="rg" inputmode="decimal" value="' + esc(pctVal(r && r.generateAtPct, 90)) + '"></label>'
+          + '<label class="field"><span>Tolerancia antes de «vencido» (%)</span><input id="rtl" inputmode="decimal" value="' + esc(pctVal(r && r.tolerancePct, 10)) + '"></label></div>'
+          + '<p class="small muted">Ej.: cada 6.000 km con alarma al 80 % avisa a los 4.800 km; la OT se crea a los 5.400 km (90 %) y se marca vencida pasados los 6.600 km (100 % + 10 %).</p>'
+          + '<label class="field"><span>Tareas / actividades (una por línea)</span><textarea id="rt" rows="8">' + esc(r ? (r.tasks || []).join('\n') : '') + '</textarea></label>'
           + '<label class="field"><span>Horas estimadas</span><input id="rh" inputmode="decimal" value="' + esc(r && r.estimatedHours != null ? r.estimatedHours : '') + '"></label>', 'Guardar', function (m) {
           return call('routines.save', { id: r ? r.id : null, planId: p.id, code: val('#rc', m), sequence: num('#rs', m), name: val('#rn', m), intervalDistance: num('#rk', m), intervalDays: num('#rd', m),
-            includes: $$('input[type=checkbox]:checked', m).map(function (x) { return x.value; }), tasks: $('#rt', m).value, estimatedHours: val('#rh', m).replace(',', '.') })
+            includes: $$('input[type=checkbox]:checked', m).map(function (x) { return x.value; }), tasks: $('#rt', m).value, estimatedHours: val('#rh', m).replace(',', '.'),
+            upcomingPct: val('#ru', m), generatePct: val('#rg', m), tolerancePct: val('#rtl', m) })
             .then(function (x) { toast('Rutina guardada · ' + x.vehicles + ' vehículo(s) recalculados' + (x.generated.length ? ' · OT nuevas: ' + x.generated.join(', ') : '')); reload(p.id); });
         });
       };
@@ -1019,6 +1031,6 @@
     google.script.url.getLocation(function (l) { START = l.hash || ''; });
   } catch (e) { /* fuera de Apps Script */ }
   if (S.token) {
-    call('me').then(function (me) { S.me = me; return boot(me.mustChangePassword); }).catch(function () { S.token = null; store.set(null); renderLogin(); });
+    boot(false).catch(function () { S.token = null; store.set(null); renderLogin(); });
   } else renderLogin();
 })();

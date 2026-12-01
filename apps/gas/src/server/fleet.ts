@@ -25,11 +25,9 @@ function findOrCreateModel(ctx: Ctx, make: string, model: string, typeCode: stri
   if (!ctx.db.get<VehicleType>('vehicle_types', typeCode)) throw new AppError('VALIDATION_ERROR', 'Tipo de vehículo inválido');
   const mk = make.trim().toUpperCase(), md = model.trim().toUpperCase();
   if (!mk || !md) throw new AppError('VALIDATION_ERROR', 'Indique marca y línea');
-  const hit = ctx.db.all<VehicleModel>('vehicle_models').find((m) => m.make === mk && m.model === md);
-  if (hit) {
-    if (hit.typeCode !== typeCode) ctx.db.update<VehicleModel>('vehicle_models', hit.id, { typeCode });
-    return hit.id;
-  }
+  // Se busca marca + línea + tipo. Nunca se modifica un modelo existente: lo comparten otros vehículos.
+  const hit = ctx.db.all<VehicleModel>('vehicle_models').find((m) => m.make === mk && m.model === md && m.typeCode === typeCode);
+  if (hit) return hit.id;
   const id = ctx.p.uuid();
   ctx.db.insert<VehicleModel>('vehicle_models', { id, make: mk, model: md, typeCode });
   return id;
@@ -87,6 +85,16 @@ export function updateVehicle(ctx: Ctx, id: string, b: VehicleInput) {
   need(ctx, 'vehicle.edit');
   const v = scopedVehicle(ctx, id);
   const patch: Partial<Vehicle> = { ...fields(b), updatedAt: ctx.p.now().toISOString() };
+  if (b.currentOdometer != null && (b.currentOdometer as unknown) !== '' && Math.round(Number(b.currentOdometer)) !== v.currentOdometer) {
+    // Corrección directa del kilometraje (solo administrador): queda como lectura manual y se recalcula el preventivo.
+    need(ctx, 'admin.settings');
+    const km = Math.round(Number(b.currentOdometer));
+    if (!(km >= 0)) throw new AppError('VALIDATION_ERROR', 'Kilometraje inválido');
+    const now = ctx.p.now().toISOString();
+    ctx.db.insert<Reading>('readings', { id: ctx.p.uuid(), vehicleId: id, value: km, readAt: now, source: 'manual', isFlagged: false, flagReason: `Corrección del administrador (antes ${v.currentOdometer ?? '—'})`, userId: ctx.user.id, createdAt: now });
+    patch.currentOdometer = km;
+    patch.lastReadingAt = now;
+  }
   if (b.plate != null && normalizePlate(b.plate) !== v.plate) {
     const plate = normalizePlate(b.plate);
     if (!/^[A-Z0-9]{5,7}$/.test(plate)) throw new AppError('VALIDATION_ERROR', 'Placa inválida');
@@ -100,6 +108,7 @@ export function updateVehicle(ctx: Ctx, id: string, b: VehicleInput) {
   if (b.attributes) patch.attributes = { ...(v.attributes ?? {}), ...b.attributes };
   ctx.db.update<Vehicle>('vehicles', id, patch);
   audit(ctx, 'update', 'vehicle', id, patch);
+  if (patch.currentOdometer != null) recomputeVehicle(ctx, id);
   return { id };
 }
 
