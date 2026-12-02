@@ -15,6 +15,8 @@ export interface VehicleInput {
   plate?: string; siteId?: string; make?: string; model?: string; typeCode?: string; year?: number | null; vin?: string | null; engineNumber?: string | null;
   color?: string | null; serviceType?: string | null; ownership?: string; titleHolder?: string | null; loadCapacityKg?: number | null; currentOdometer?: number | null;
   notes?: string | null; attributes?: Record<string, unknown>; startedAt?: string | null;
+  /** Edición: reasignar a otra sede desde una fecha (queda en el historial de sedes). */
+  transferDate?: string | null; transferReason?: string | null;
 }
 
 const OWNERSHIP = ['own', 'leasing', 'rental', 'third_party'];
@@ -84,6 +86,11 @@ export function createVehicle(ctx: Ctx, b: VehicleInput) {
 export function updateVehicle(ctx: Ctx, id: string, b: VehicleInput) {
   need(ctx, 'vehicle.edit');
   const v = scopedVehicle(ctx, id);
+  // Reasignación de sede desde la edición: se registra como traslado (fecha y motivo en el historial de sedes).
+  if (b.siteId && b.siteId !== v.siteId) {
+    if (v.status === 'retired') throw new AppError('RETIRED', 'Para cambiar la sede de un vehículo dado de baja, use «Reingresar a la flota»', 422);
+    transferVehicle(ctx, id, { siteId: b.siteId, date: b.transferDate ?? null, reason: b.transferReason?.trim() || 'Reasignación de sede (edición del vehículo)' });
+  }
   const patch: Partial<Vehicle> = { ...fields(b), updatedAt: ctx.p.now().toISOString() };
   if (b.currentOdometer != null && (b.currentOdometer as unknown) !== '' && Math.round(Number(b.currentOdometer)) !== v.currentOdometer) {
     // Corrección directa del kilometraje (solo administrador): queda como lectura manual y se recalcula el preventivo.

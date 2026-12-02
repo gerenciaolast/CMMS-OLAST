@@ -100,4 +100,14 @@ describe('Flota cambiante: ingresos, traslados de sede, bajas y reingresos', () 
     expect(to).toContain('logistica@example.com,otro@example.com');
     expect(to).toContain('jefe@example.com');
   });
+
+  it('reasigna la sede desde la edición y queda en el historial', () => {
+    const { id } = ingresar();
+    call(jefe, 'vehicles.update', { id, siteId: cal.id, color: 'Blanco' });
+    const d = call(jefe, 'vehicles.get', { id });
+    expect(d.vehicle).toMatchObject({ siteId: cal.id, color: 'BLANCO' });
+    expect(d.sites[0]).toMatchObject({ site: 'Cali', reason: 'Reasignación de sede (edición del vehículo)' });
+    expect(call(jefe, 'vehicles.list', { site: cal.id })).toHaveLength(1);
+    expect(call(jefe, 'vehicles.list', { site: bog.id })).toHaveLength(0);
+  });
 });

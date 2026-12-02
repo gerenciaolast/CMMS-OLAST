@@ -36,7 +36,8 @@ documentos que inmovilizan y prioridad por criticidad.
   (intervalo en km y/o días, rutinas incluidas, tareas, horas); asignar un plan a varios vehículos a la vez.
   Al cambiar una rutina se recalculan los vehículos del plan; las OT ya generadas no cambian.
 - **El administrador puede hacer todo**: editar los datos de cada vehículo (placa, marca, línea, tipo, año, licencia,
-  propiedad y corrección del kilometraje) desde el botón «Editar» de la Flota o de la hoja de vida, planes, estados, OT
+  propiedad, corrección del kilometraje y **sede**) desde el botón «Editar» de la Flota o de la hoja de vida. Cambiar la sede
+  en la edición registra el traslado (fecha y motivo) en el historial de sedes. La Flota tiene filtro por **sucursal**; planes, estados, OT
   y configuración. Cambiar la marca, línea o tipo de un vehículo no afecta a los demás.
 - **Umbrales por rutina**: % de alarma «próximo» (80 % por defecto), % en que se genera la OT (90 %) y tolerancia antes
   de «vencido» (10 %), editables en Planes de mantenimiento.

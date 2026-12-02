@@ -313,7 +313,8 @@
     v = v || {}; preset = preset || {};
     var m = v.model || {}, attrs = v.attributes || {}, isNew = !v.id;
     var f = function (id, label, value, extra) { return '<label class="field"><span>' + label + '</span><input id="' + id + '" value="' + esc(value == null ? '' : value) + '"' + (extra || '') + '></label>'; };
-    var body = (isNew ? '<div class="grid c2">' + f('fp', 'Placa', preset.plate || '', ' autocapitalize="characters"') + '<label class="field"><span>Sede</span><select id="fs">' + listOpts(mySites(), 'id', 'name', preset.siteId || S.site || '', 'Seleccione') + '</select></label></div>' : f('fp', 'Placa', v.plate, ' autocapitalize="characters"') + '<p class="small muted">La sede se cambia con «Trasladar de sede» (queda en el historial).</p>')
+    var body = (isNew ? '<div class="grid c2">' + f('fp', 'Placa', preset.plate || '', ' autocapitalize="characters"') + '<label class="field"><span>Sede</span><select id="fs">' + listOpts(mySites(), 'id', 'name', preset.siteId || S.site || '', 'Seleccione') + '</select></label></div>' : '<div class="grid c2">' + f('fp', 'Placa', v.plate, ' autocapitalize="characters"') + '<label class="field"><span>Sede (sucursal)</span><select id="fs">' + listOpts(S.cat.sites, 'id', 'name', v.siteId) + '</select></label></div>'
+      + '<div class="grid c2" id="ftr" style="display:none"><label class="field"><span>Trasladado desde</span><input id="ftd" type="date" value="' + today() + '" max="' + today() + '"></label><label class="field"><span>Motivo del cambio de sede</span><input id="ftm" placeholder="Ej.: reasignación a la operación de la sede"></label></div>')
       + '<div class="grid c2">' + f('fmk', 'Marca', m.make || preset.make || '') + f('fmd', 'Línea', m.model || preset.model || '') + '</div>'
       + '<div class="grid c2"><label class="field"><span>Tipo</span><select id="ft">' + listOpts(S.cat.vehicleTypes, 'code', 'name', m.typeCode || preset.typeCode || 'CAR', 'Seleccione') + '</select></label>' + f('fy', 'Modelo (año)', v.year || preset.year || '', ' inputmode="numeric"') + '</div>'
       + '<div class="grid c2"><label class="field"><span>Propiedad</span><select id="fo">' + opts(OWNERSHIP, v.ownership || 'own') + '</select></label>' + f('fh', 'Titular / propietario', v.titleHolder || preset.titleHolder || '') + '</div>'
@@ -323,7 +324,7 @@
       + '<div class="grid c2">' + f('fmb', 'Mantenimiento a cargo de', attrs.maintenanceBy || (preset.maintenanceBy || 'OLAST')) + (isNew ? f('fkm', 'Kilometraje actual', preset.km || '', ' inputmode="numeric"') : can('admin.settings') ? f('fkm', 'Kilometraje actual (corrección)', v.currentOdometer, ' inputmode="numeric"') : '') + '</div>'
       + (isNew ? '<label class="field"><span>Fecha de ingreso a la flota</span><input id="fd" type="date" value="' + today() + '"></label>' : '')
       + '<label class="field"><span>Observaciones</span><textarea id="fn" rows="2">' + esc(v.notes || '') + '</textarea></label>';
-    modal(isNew ? 'Ingresar vehículo a la flota' : 'Editar ficha · ' + v.plate, body, isNew ? 'Ingresar' : 'Guardar', function (mm) {
+    var fm = modal(isNew ? 'Ingresar vehículo a la flota' : 'Editar datos · ' + v.plate, body, isNew ? 'Ingresar' : 'Guardar', function (mm) {
       var data = {
         make: val('#fmk', mm), model: val('#fmd', mm), typeCode: val('#ft', mm), year: num('#fy', mm), ownership: val('#fo', mm), titleHolder: val('#fh', mm), serviceType: val('#fsv', mm),
         color: val('#fc', mm), vin: val('#fv', mm), engineNumber: val('#fe', mm), loadCapacityKg: num('#fk', mm), notes: val('#fn', mm),
@@ -332,14 +333,17 @@
       if (isNew) return call('vehicles.create', Object.assign(data, { plate: val('#fp', mm), siteId: val('#fs', mm), currentOdometer: num('#fkm', mm), startedAt: val('#fd', mm) })).then(function (r) {
         toast('Vehículo ' + r.plate + ' ingresado. Asígnele plan preventivo y criticidad.'); go('vehiculo/' + r.id);
       });
-      return call('vehicles.update', Object.assign(data, { id: v.id, plate: val('#fp', mm), currentOdometer: $('#fkm', mm) ? num('#fkm', mm) : null })).then(function () { toast('Ficha actualizada'); render(); });
+      var moved = val('#fs', mm) !== v.siteId;
+      return call('vehicles.update', Object.assign(data, { id: v.id, plate: val('#fp', mm), currentOdometer: $('#fkm', mm) ? num('#fkm', mm) : null, siteId: val('#fs', mm), transferDate: moved ? val('#ftd', mm) : null, transferReason: moved ? val('#ftm', mm) : null }))
+        .then(function () { toast(moved ? 'Datos actualizados · ' + v.plate + ' reasignado a ' + $('#fs', mm).selectedOptions[0].text : 'Datos actualizados'); render(); });
     });
+    if (!isNew) $('#fs', fm).onchange = function () { $('#ftr', fm).style.display = this.value === v.siteId ? 'none' : ''; };
   }
 
   // ── Flota ──
   VIEWS.flota = function (main) {
     main.innerHTML = '<div class="stack"><div class="row between"><div><h1>Flota</h1><p class="muted" id="count"></p></div>' + (can('vehicle.edit') ? '<button class="btn" id="nv">Ingresar vehículo</button>' : '') + '</div>'
-      + '<div class="row"><input id="q" placeholder="Buscar placa" style="max-width:200px">'
+      + '<div class="row"><input id="q" placeholder="Buscar placa" style="max-width:200px">' + (mySites().length > 1 ? '<select id="fsuc" style="max-width:220px" title="Sucursal">' + listOpts(mySites(), 'id', 'name', S.site, 'Todas las sucursales') + '</select>' : '')
       + '<select id="st" style="max-width:260px">' + opts(STATUS, '', 'Estados activos') + '</select></div><div id="list"></div></div>';
     var load = function () {
       return call('vehicles.list', { q: val('#q'), site: S.site, status: val('#st') }).then(function (rows) {
@@ -361,6 +365,12 @@
     if ($('#nv')) $('#nv').onclick = function () { vehicleForm(null); };
     var t; $('#q').oninput = function () { clearTimeout(t); t = setTimeout(function () { load().catch(fail); }, 300); };
     $('#st').onchange = function () { load().catch(fail); };
+    if ($('#fsuc')) $('#fsuc').onchange = function () {
+      S.site = this.value;
+      try { localStorage.setItem(SITE_KEY, S.site); } catch (e) { /* sin almacenamiento */ }
+      if ($('#gsite')) $('#gsite').value = S.site; // el selector de la barra superior queda igual
+      load().catch(fail);
+    };
     return load();
   };
 
