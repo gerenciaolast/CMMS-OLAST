@@ -82,6 +82,7 @@ export function handlers(deps: ApiDeps): Record<string, Handler> {
       const get = (k: string) => String(ctx.db.get<{ key: string; value: string }>('settings', k)?.value ?? '');
       return { extraRecipients: get('alerts.extraRecipients'), ituranFrom: get('ituran.from') || ITURAN_SENDER, includePreventiveFrom: AV.policy(ctx).includePreventiveFrom };
     },
+    'settings.reload': (ctx) => { need(ctx, 'admin.settings'); ctx.db.forget?.(); return { ok: true }; },
     'settings.save': (ctx, a) => {
       need(ctx, 'admin.settings');
       const emails = String(a.extraRecipients ?? '').split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);

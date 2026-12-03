@@ -89,7 +89,8 @@ createServer((req, res) => {
       const name = req.url!.slice(5);
       const out = name === 'api' ? dispatch(deps, tok, method, args ?? {}) : name === 'photo' ? p.imageDataUrl(method) : null;
       res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify(out));
+      // PREVIEW_DELAY_MS simula la demora de Google para probar cómo se siente la app.
+      setTimeout(() => res.end(JSON.stringify(out)), Number(process.env.PREVIEW_DELAY_MS ?? 0));
     });
     return;
   }

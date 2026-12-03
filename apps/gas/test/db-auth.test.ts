@@ -3,7 +3,7 @@ import { SheetsDb } from '../src/server/db';
 import { authenticate, changePassword, hashPassword, login, saveUser } from '../src/server/auth';
 import { systemUser } from '../src/server/context';
 import type { User } from '../src/server/schema';
-import { FakeSpreadsheet, TestPlatform, newDb } from './helpers';
+import { FakeCache, FakeSpreadsheet, TestPlatform, newDb } from './helpers';
 
 describe('base de datos en Google Sheets', () => {
   it('crea la pestaña con encabezados, guarda como texto y convierte tipos al leer', () => {
@@ -85,5 +85,34 @@ describe('ingreso con usuario y clave', () => {
     const { id } = saveUser(ctx, null, { username: 'tec1', fullName: 'Técnico Uno', role: 'technician', siteIds: ['s1'], password: '1111' });
     expect(db.get<User>('users', id)).toMatchObject({ fullName: 'TÉCNICO UNO', mustChangePassword: true });
     expect(() => saveUser(ctx, null, { username: 'tec1', fullName: 'Otro', role: 'technician', siteIds: ['s1'], password: '2222' })).toThrow(/Ya existe/);
+  });
+
+  it('memoria compartida: la segunda solicitud no abre la hoja y una escritura se ve en las demás', () => {
+    const ss = new FakeSpreadsheet();
+    const cache = new FakeCache();
+    let opened = 0;
+    const open = () => { opened++; return ss; };
+    const a = new SheetsDb(open, cache);
+    a.insert('sites', { id: 's1', code: 'BOG', name: 'Bogotá', city: 'Bogotá', active: true });
+    expect(new SheetsDb(open, cache).all('sites')).toHaveLength(1); // lee la hoja y la guarda en memoria
+    opened = 0;
+    const b = new SheetsDb(open, cache);
+    expect(b.get<{ name: string }>('sites', 's1')!.name).toBe('Bogotá');
+    expect(opened).toBe(0); // servido desde la memoria
+    b.update('sites', 's1', { name: 'Bogotá D.C.' }); // otra solicitud escribe
+    expect(new SheetsDb(open, cache).get<{ name: string }>('sites', 's1')!.name).toBe('Bogotá D.C.');
+    // Tablas grandes: se parten en trozos de menos de 100 KB.
+    const big = new SheetsDb(open, cache);
+    for (let i = 0; i < 400; i++) big.insert('audit', { id: `a${i}`, at: 'x', userId: 'u', action: 'update', entity: 'vehicle', entityId: 'v', detail: { texto: 'x'.repeat(400) } });
+    expect(new SheetsDb(open, cache).all('audit')).toHaveLength(400);
+    opened = 0;
+    expect(new SheetsDb(open, cache).all('audit')).toHaveLength(400);
+    expect(opened).toBe(0);
+    // Edición manual de la hoja + «Recargar datos».
+    ss.getSheetByName('sites')!.getRange(2, 3, 1, 1).setValues([['BOGOTÁ (A MANO)']]);
+    const c = new SheetsDb(open, cache);
+    expect(c.get<{ name: string }>('sites', 's1')!.name).toBe('Bogotá D.C.');
+    c.forget();
+    expect(new SheetsDb(open, cache).get<{ name: string }>('sites', 's1')!.name).toBe('BOGOTÁ (A MANO)');
   });
 });

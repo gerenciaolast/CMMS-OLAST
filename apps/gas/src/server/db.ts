@@ -14,6 +14,8 @@ export interface Db {
   remove(t: Table, key: string): void;
   /** Reemplaza todas las filas (instalación / migración). */
   replaceAll(t: Table, rows: Row[]): void;
+  /** Olvida la memoria compartida (p. ej. después de editar la hoja a mano). */
+  forget?(): void;
 }
 
 export class NotFound extends Error {}
@@ -76,6 +78,18 @@ export interface SpreadsheetLike {
   insertSheet(name: string): SheetLike;
 }
 
+/** Lo mínimo de CacheService (memoria compartida de Google, valores de texto de hasta 100 KB). */
+export interface CacheLike {
+  get(key: string): string | null;
+  getAll(keys: string[]): Record<string, string>;
+  put(key: string, value: string, seconds: number): void;
+  putAll(values: Record<string, string>, seconds: number): void;
+}
+
+/** Duración de la memoria: si alguien edita la hoja a mano, el cambio se ve a más tardar en este tiempo. */
+export const CACHE_SECONDS = 30 * 60;
+const CHUNK = 90_000;
+
 export function toCell(t: Table, col: string, v: unknown): string {
   if (v == null) return '';
   const def = TABLES[t] as TableDef;
@@ -104,15 +118,72 @@ export class SheetsDb implements Db {
   /** Caché por solicitud: filas, número de fila en la hoja e índice por clave. */
   private readonly cache = new Map<Table, { rows: Row[]; rowNo: Map<string, number> }>();
   private readonly sheets = new Map<Table, SheetLike>();
+  private opened: SpreadsheetLike | null = null;
 
-  constructor(private readonly ss: SpreadsheetLike) {}
+  /**
+   * `ss` puede ser la hoja o una función que la abre: así una consulta que se sirve desde la memoria (CacheService)
+   * ni siquiera abre la hoja de cálculo, que es lo más lento en Apps Script.
+   */
+  constructor(private readonly ss: SpreadsheetLike | (() => SpreadsheetLike), private readonly shared: CacheLike | null = null) {}
+
+  private book(): SpreadsheetLike {
+    if (!this.opened) this.opened = typeof this.ss === 'function' ? this.ss() : this.ss;
+    return this.opened;
+  }
+
+  // ── Memoria compartida entre solicitudes (versión por tabla: cada escritura cambia la versión) ──
+  private version(t: Table, renew = false): string {
+    if (!this.shared) return '';
+    let v = renew ? null : this.shared.get(`v:${t}`);
+    if (!v) {
+      v = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+      this.shared.put(`v:${t}`, v, CACHE_SECONDS * 2);
+    }
+    return v;
+  }
+  private fromShared(t: Table): { rows: Row[]; rowNo: Map<string, number> } | null {
+    if (!this.shared) return null;
+    try {
+      const v = this.version(t);
+      const n = Number(this.shared.get(`d:${t}:${v}:n`) ?? 'NaN');
+      if (!Number.isInteger(n) || n < 0) return null;
+      const keys = Array.from({ length: n }, (_, i) => `d:${t}:${v}:${i}`);
+      const parts = n ? this.shared.getAll(keys) : {};
+      if (keys.some((k) => parts[k] == null)) return null;
+      const pairs = JSON.parse(keys.map((k) => parts[k]).join('') || '[]') as [number, Row][];
+      const k = keyOf(t);
+      return { rows: pairs.map((x) => x[1]), rowNo: new Map(pairs.map((x) => [String(x[1][k]), x[0]])) };
+    } catch {
+      return null;
+    }
+  }
+  private toShared(t: Table, version: string, e: { rows: Row[]; rowNo: Map<string, number> }) {
+    if (!this.shared) return;
+    try {
+      const k = keyOf(t);
+      const text = JSON.stringify(e.rows.map((r) => [e.rowNo.get(String(r[k])), r]));
+      const out: Record<string, string> = {};
+      let n = 0;
+      for (let i = 0; i < text.length; i += CHUNK) out[`d:${t}:${version}:${n++}`] = text.slice(i, i + CHUNK);
+      out[`d:${t}:${version}:n`] = String(n);
+      this.shared.putAll(out, CACHE_SECONDS);
+    } catch { /* si la memoria está llena se sigue leyendo de la hoja */ }
+  }
+  forget() {
+    for (const t of Object.keys(TABLES) as Table[]) this.touched(t);
+    this.cache.clear();
+  }
+  /** Tras escribir: la próxima lectura (de cualquier solicitud) vuelve a la hoja. */
+  private touched(t: Table) {
+    if (this.shared) try { this.version(t, true); } catch { /* sin memoria */ }
+  }
 
   private sheet(t: Table): SheetLike {
     const known = this.sheets.get(t);
     if (known) return known;
-    let sh = this.ss.getSheetByName(t);
+    let sh = this.book().getSheetByName(t);
     if (!sh) {
-      sh = this.ss.insertSheet(t);
+      sh = this.book().insertSheet(t);
       const cols = (TABLES[t] as TableDef).columns;
       sh.getRange(1, 1, 1, cols.length).setValues([cols]);
       sh.setFrozenRows(1);
@@ -124,6 +195,9 @@ export class SheetsDb implements Db {
   private load(t: Table) {
     const hit = this.cache.get(t);
     if (hit) return hit;
+    const mem = this.fromShared(t);
+    if (mem) { this.cache.set(t, mem); return mem; }
+    const version = this.version(t); // se toma ANTES de leer: si alguien escribe mientras tanto, esta copia queda obsoleta y no se usa
     const sh = this.sheet(t);
     const cols = (TABLES[t] as TableDef).columns;
     // Una sola lectura con el encabezado: si la versión nueva agregó columnas al final, se completa el encabezado.
@@ -142,6 +216,7 @@ export class SheetsDb implements Db {
     });
     const entry = { rows, rowNo };
     this.cache.set(t, entry);
+    this.toShared(t, version, entry);
     return entry;
   }
 
@@ -171,6 +246,7 @@ export class SheetsDb implements Db {
     const at = Math.max(sh.getLastRow(), 1) + 1;
     this.write(t, at, r);
     if (e) { e.rows.push(r); e.rowNo.set(String(r[keyOf(t)]), at); }
+    this.touched(t);
     return row;
   }
   update<T>(t: Table, key: string, patch: Partial<T>): T {
@@ -181,6 +257,7 @@ export class SheetsDb implements Db {
     if (at == null || !r) throw new NotFound(`${t} ${key}`);
     Object.assign(r, patch);
     this.write(t, at, r);
+    this.touched(t);
     return { ...r } as T;
   }
   remove(t: Table, key: string) {
@@ -189,6 +266,7 @@ export class SheetsDb implements Db {
     if (at == null) return;
     this.sheet(t).deleteRow(at);
     this.cache.delete(t); // los números de fila cambiaron
+    this.touched(t);
   }
   replaceAll(t: Table, rows: Row[]) {
     const sh = this.sheet(t);
@@ -201,5 +279,6 @@ export class SheetsDb implements Db {
       range.setValues(rows.map((r) => cols.map((c) => toCell(t, c, r[c]))));
     }
     this.cache.delete(t);
+    this.touched(t);
   }
 }

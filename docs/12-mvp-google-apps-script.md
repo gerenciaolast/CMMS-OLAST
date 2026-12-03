@@ -44,16 +44,13 @@ documentos que inmovilizan y prioridad por criticidad.
 
 ## Velocidad
 
-Apps Script tarda unos segundos en «despertar» la primera vez que se abre el enlace (o después de un rato sin uso); luego
-cada acción toma alrededor de 1 a 2 segundos, porque cada consulta lee la hoja de Google. Esto es normal en Google y no
-empeora con el uso: el arranque se hace en una sola llamada y al guardar no se releen los historiales.
-- **Disponibilidad** (registro diario, ver abajo).
-- **Cumplimiento de inspección** del día.
-- **Kilometraje Ituran**: lectura automática del correo, carga manual del Excel e historial.
-- **Usuarios**: crear, asignar rol y sedes, restablecer clave.
-
-Quedan para la siguiente fase (existen en el CMMS original): tablero de los demás KPI con Pareto, importadores de
-Excel de flota e historial, ficha PDF, llantas, traslados entre sedes y catálogos editables.
+- Apps Script tarda unos segundos en «despertar» la primera vez que se abre el enlace (o tras un rato sin uso).
+- **Memoria rápida de Google (CacheService)**: las tablas que se consultan quedan en memoria hasta 30 minutos, así la
+  mayoría de las pantallas no abren la hoja de cálculo. Cada vez que alguien guarda algo desde el CMMS, la tabla afectada
+  se vuelve a leer, para todos los usuarios.
+- Si alguien **edita la hoja de cálculo a mano**, use *Configuración → Recargar datos de la hoja* (o espere 30 minutos).
+- Al volver a una pantalla ya vista se muestra al instante la versión anterior (atenuada) mientras llegan los datos nuevos.
+- En *Disponibilidad* el mes aparece primero y la tendencia del año llega después.
 
 ## Registro de disponibilidad
 

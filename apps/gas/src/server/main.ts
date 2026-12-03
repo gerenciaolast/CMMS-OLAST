@@ -23,7 +23,7 @@ const ituranSender = (db: Db) => String(db.get<{ key: string; value: string }>('
 function deps(): ApiDeps {
   const id = props().getProperty('DB_ID');
   if (!id) throw new Error('El CMMS no está instalado: ejecute la función «instalar» desde el editor de Apps Script.');
-  const db = new SheetsDb(SpreadsheetApp.openById(id) as never);
+  const db = new SheetsDb(() => SpreadsheetApp.openById(id) as never, CacheService.getScriptCache() as never);
   return {
     db,
     p: new GasPlatform(),

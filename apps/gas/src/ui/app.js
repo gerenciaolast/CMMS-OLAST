@@ -230,12 +230,19 @@
     return $('#main');
   }
 
+  /** Última versión de cada pantalla: se muestra al instante (atenuada) mientras llegan los datos nuevos. */
+  var SEEN = {};
   function render() {
     if (!S.me) return renderLogin();
-    var r = S.route, view = VIEWS[r[0]] || VIEWS.inicio;
-    var main = shell();
+    var r = S.route, view = VIEWS[r[0]] || VIEWS.inicio, key = r.join('/') + '|' + S.site;
+    var main = shell(SEEN[key] || null);
+    if (SEEN[key]) main.classList.add('stale');
     window.scrollTo(0, 0);
-    Promise.resolve().then(function () { return view(main, r[1], r[2]); }).catch(function (e) {
+    Promise.resolve().then(function () { return view(main, r[1], r[2]); }).then(function () {
+      main.classList.remove('stale');
+      if (S.route.join('/') + '|' + S.site === key) SEEN[key] = main.innerHTML;
+    }).catch(function (e) {
+      main.classList.remove('stale');
       main.innerHTML = '<div class="alert danger">' + esc((e && e.message) || e) + '</div>';
     });
   }
@@ -886,8 +893,8 @@
   function monthName(m) { return MONTHS[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4); }
   VIEWS.disponibilidad = function (main, month0) {
     var month = month0 || today().slice(0, 7), site = S.site;
-    return Promise.all([call('availability.month', { month: month, site: site }), call('availability.year', { year: Number(month.slice(0, 4)), site: site })]).then(function (res) {
-      var r = res[0], trend = res[1], f = r.fleet, edit = can('vehicle.change_status');
+    return call('availability.month', { month: month, site: site }).then(function (r) {
+      var f = r.fleet, edit = can('vehicle.change_status');
       var wd = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
       var head = r.days.map(function (d) { var x = new Date(d + 'T12:00:00'); return '<th class="dcell" title="' + day(d) + '">' + wd[x.getDay()] + '<br>' + Number(d.slice(8)) + '</th>'; }).join('');
       var rows = r.vehicles.map(function (v) {
@@ -899,10 +906,13 @@
           }).join('')
           + '<td class="num">' + v.c + '</td><td class="num">' + v.p + '</td><td class="num"><b>' + pct(v.availability) + '</b></td></tr>';
       }).join('');
-      var bars = trend.map(function (t) {
+      var drawTrend = function (trend) {
+        if (!$('#trend', main) || trend.length < 2) return;
+        $('#trend', main).innerHTML = '<div class="card"><h2>Tendencia ' + month.slice(0, 4) + '</h2><div class="bars">' + trend.map(function (t) {
         var h = t.availability == null ? 0 : Math.max(4, Math.round((t.availability - 0.7) / 0.3 * 100));
-        return '<a href="#" data-go="disponibilidad/' + t.month + '" class="bar' + (t.month === month ? ' on' : '') + '" title="' + esc(monthName(t.month) + ': ' + pct(t.availability)) + '"><span class="v">' + pct(t.availability) + '</span><span class="b" style="height:' + Math.min(100, h) + '%"></span><span class="l">' + MONTHS[Number(t.month.slice(5)) - 1].slice(0, 3) + '</span></a>';
-      }).join('');
+          return '<a href="#" data-go="disponibilidad/' + t.month + '" class="bar' + (t.month === month ? ' on' : '') + '" title="' + esc(monthName(t.month) + ': ' + pct(t.availability)) + '"><span class="v">' + pct(t.availability) + '</span><span class="b" style="height:' + Math.min(100, h) + '%"></span><span class="l">' + MONTHS[Number(t.month.slice(5)) - 1].slice(0, 3) + '</span></a>';
+        }).join('') + '</div></div>';
+      };
       var prev = (function () { var y = Number(month.slice(0, 4)), m = Number(month.slice(5)) - 1; if (!m) { y--; m = 12; } return y + '-' + String(m).padStart(2, '0'); })();
       var next = (function () { var y = Number(month.slice(0, 4)), m = Number(month.slice(5)) + 1; if (m > 12) { y++; m = 1; } return y + '-' + String(m).padStart(2, '0'); })();
       var pol = r.policy.includePreventive ? 'Se descuentan las paradas correctivas y las preventivas.' : 'Se descuentan solo las paradas correctivas; las preventivas se muestran pero no restan (política ' + month.slice(0, 4) + ').';
@@ -914,11 +924,13 @@
         + '<div class="card"><p class="small muted">' + (r.policy.includePreventive ? 'Sin contar preventivos' : 'Si se descontaran preventivos') + '</p><p class="stat num">' + pct(r.policy.includePreventive ? f.withoutPreventive : f.withPreventive) + '</p><p class="small muted">referencia</p></div>'
         + '<div class="card"><p class="small muted">Días FDS correctivo / preventivo</p><p class="stat num">' + f.correctiveDays + ' / ' + f.preventiveDays + '</p><p class="small muted">de ' + f.requiredDays + ' vehículo-días</p></div>'
         + '<div class="card"><p class="small muted">Días hábiles del mes</p><p class="stat num">' + r.days.length + '</p><p class="small muted">' + f.vehicles + ' vehículo(s)</p></div></div>'
-        + (trend.length > 1 ? '<div class="card"><h2>Tendencia ' + month.slice(0, 4) + '</h2><div class="bars">' + bars + '</div></div>' : '')
+        + '<div id="trend"><div class="card muted small">Cargando la tendencia del año…</div></div>'
         + '<div class="row small"><span class="legend m-D"></span>Disponible <span class="legend m-C">C</span>FDS correctivo <span class="legend m-P">P</span>FDS preventivo <span class="legend m-S">S</span>Siniestro <span class="legend m-A">A</span>Administrativo <span class="legend fixed"></span>Corregido a mano / cuadro' + (edit ? ' · <b>toque un día para corregirlo</b>' : '') + '</div>'
         + (rows ? '<div class="table-wrap"><table class="avail"><thead><tr><th class="sticky">Placa</th>' + head + '<th>C</th><th>P</th><th>Disp.</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="card muted">Sin vehículos activos en el mes.</div>')
         + '</div>';
       $$('[data-go2]', main).forEach(function (b) { b.onclick = function () { go('disponibilidad/' + b.dataset.go2); }; });
+      // La tendencia del año (12 cálculos) llega después, sin frenar la pantalla del mes.
+      call('availability.year', { year: Number(month.slice(0, 4)), site: site }).then(drawTrend, function () { if ($('#trend', main)) $('#trend', main).innerHTML = ''; });
       $('#mm').onchange = function () { if (this.value) go('disponibilidad/' + this.value); };
       $('#csv').onclick = function () {
         var lines = [['Placa', 'Sede'].concat(r.days).concat(['FDS correctivo', 'FDS preventivo', 'Disponibilidad']).join(';')];
@@ -998,7 +1010,9 @@
         + '<div class="card stack"><h2>Reporte de Ituran</h2><p class="muted small">Solo se leen los correos de este remitente con el archivo Vehicles_Management.</p>'
         + '<label class="field"><span>Remitente</span><input id="cf" type="email" value="' + esc(c.ituranFrom) + '"></label></div>'
         + '<div class="card"><h2>Disponibilidad</h2><p class="muted small">' + (c.includePreventiveFrom ? 'Se descuentan las paradas preventivas desde ' + c.includePreventiveFrom + '.' : 'No se descuentan las paradas preventivas (política 2026).') + ' Se cambia en Disponibilidad → Política.</p></div>'
-        + '<div><button class="btn" id="cs">Guardar</button></div></div>';
+        + '<div><button class="btn" id="cs">Guardar</button></div>'
+        + '<div class="card stack"><h2>Velocidad y datos</h2><p class="muted small">El CMMS guarda en la memoria rápida de Google las tablas que consulta (hasta 30 minutos) y la actualiza sola cada vez que alguien guarda algo desde el CMMS. Si alguien editó la hoja de cálculo a mano, pulse aquí para que se vea de inmediato.</p><div><button class="btn secondary" id="rl">Recargar datos de la hoja</button></div></div></div>';
+      $('#rl').onclick = function () { call('settings.reload').then(function () { SEEN = {}; toast('Datos recargados desde la hoja'); }, fail); };
       $('#cs').onclick = function () {
         call('settings.save', { extraRecipients: val('#cr'), ituranFrom: val('#cf') }).then(function () { toast('Configuración guardada'); }, fail);
       };

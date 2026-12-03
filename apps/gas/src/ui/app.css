@@ -140,3 +140,6 @@ td.click:hover { outline: 2px solid var(--brand-600); outline-offset: -2px; }
   .site-pick { flex: 1 1 0; width: 0; min-width: 0; max-width: none; padding: 0 6px; }
 }
 details > summary::-webkit-details-marker { display: none; }
+
+/* Pantalla anterior mientras llegan los datos nuevos */
+main.stale { opacity: .55; pointer-events: none; transition: opacity .15s; }

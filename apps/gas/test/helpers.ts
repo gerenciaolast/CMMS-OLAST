@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { MemoryDb, type SheetLike, type SpreadsheetLike } from '../src/server/db';
+import { MemoryDb, type CacheLike, type SheetLike, type SpreadsheetLike } from '../src/server/db';
 import type { Platform } from '../src/server/platform';
 
 /** Plataforma de pruebas: Node.js, reloj controlable, correos y fotos en memoria. */
@@ -46,6 +46,15 @@ export class FakeSpreadsheet implements SpreadsheetLike {
   sheets = new Map<string, FakeSheet>();
   getSheetByName(n: string) { return this.sheets.get(n) ?? null; }
   insertSheet(n: string) { const s = new FakeSheet(); this.sheets.set(n, s); return s; }
+}
+
+/** Simulador de CacheService (memoria compartida entre solicitudes). */
+export class FakeCache implements CacheLike {
+  data = new Map<string, string>();
+  get(k: string) { return this.data.get(k) ?? null; }
+  getAll(keys: string[]) { const o: Record<string, string> = {}; for (const k of keys) { const v = this.data.get(k); if (v != null) o[k] = v; } return o; }
+  put(k: string, v: string) { if (v.length > 100_000) throw new Error('valor muy grande'); this.data.set(k, v); }
+  putAll(values: Record<string, string>) { for (const [k, v] of Object.entries(values)) this.put(k, v); }
 }
 
 export const newDb = () => new MemoryDb();
